@@ -1,25 +1,31 @@
-import type { Express } from 'express'
+import type { Express, NextFunction, Request, Response } from 'express'
 import * as esbuild from 'esbuild'
 
-export async function mountGraphiQL(
-  app: Express,
-  uiPath = '/graphiql',
-  graphqlEndpoint = '/api',
-) {
-  const bundlePath = '/_graphiql-bundle.js'
-  const cssPath = '/_graphiql-bundle.css'
+// GraphiQL and Monaco are bundled by esbuild on the first request instead of at
+// startup: in production the build costs hundreds of milliseconds (seconds on a
+// slow server) and tens of megabytes of memory on every boot, only for a
+// developer tool.
 
-  // 1. Собираем 3 воркера Monaco напрямую по путям в node_modules
-  const workers: Record<string, string> = {
-    '/_graphiql-editor.worker.js':
-      'node_modules/monaco-editor/esm/vs/editor/editor.worker.js',
-    '/_graphiql-json.worker.js':
-      'node_modules/monaco-editor/esm/vs/language/json/json.worker.js',
-    '/_graphiql-graphql.worker.js':
-      'node_modules/monaco-graphql/esm/graphql.worker.js',
-  }
+const workerEntries: Record<string, string> = {
+  '/_graphiql-editor.worker.js':
+    'node_modules/monaco-editor/esm/vs/editor/editor.worker.js',
+  '/_graphiql-json.worker.js':
+    'node_modules/monaco-editor/esm/vs/language/json/json.worker.js',
+  '/_graphiql-graphql.worker.js':
+    'node_modules/monaco-graphql/esm/graphql.worker.js',
+}
 
-  for (const [route, entry] of Object.entries(workers)) {
+interface GeneratedFile {
+  type: string
+  body: string
+}
+
+async function buildBundles(
+  graphqlEndpoint: string,
+): Promise<Map<string, GeneratedFile>> {
+  const files = new Map<string, GeneratedFile>()
+
+  for (const [route, entry] of Object.entries(workerEntries)) {
     const workerBuild = await esbuild.build({
       entryPoints: [entry],
       bundle: true,
@@ -28,14 +34,12 @@ export async function mountGraphiQL(
       minify: true,
     })
 
-    const workerCode = workerBuild.outputFiles[0]?.text ?? ''
-
-    app.get(route, (_req, res) =>
-      res.type('application/javascript').send(workerCode),
-    )
+    files.set(route, {
+      type: 'application/javascript',
+      body: workerBuild.outputFiles[0]?.text ?? '',
+    })
   }
 
-  // 2. Собираем основной бандл GraphiQL и настраиваем MonacoEnvironment
   const result = await esbuild.build({
     stdin: {
       contents: `
@@ -74,18 +78,48 @@ export async function mountGraphiQL(
     },
   })
 
-  const jsCode =
-    result.outputFiles.find((f) => f.path.endsWith('.js'))?.text ?? ''
+  files.set('/_graphiql-bundle.js', {
+    type: 'application/javascript',
+    body: result.outputFiles.find((f) => f.path.endsWith('.js'))?.text ?? '',
+  })
+  files.set('/_graphiql-bundle.css', {
+    type: 'text/css',
+    body: result.outputFiles.find((f) => f.path.endsWith('.css'))?.text ?? '',
+  })
 
-  const cssCode =
-    result.outputFiles.find((f) => f.path.endsWith('.css'))?.text ?? ''
+  return files
+}
 
-  app.get(bundlePath, (_req, res) =>
-    res.type('application/javascript').send(jsCode),
-  )
-  app.get(cssPath, (_req, res) => res.type('text/css').send(cssCode))
+export async function mountGraphiQL(
+  app: Express,
+  uiPath = '/graphiql',
+  graphqlEndpoint = '/api',
+): Promise<void> {
+  const bundlePath = '/_graphiql-bundle.js'
+  const cssPath = '/_graphiql-bundle.css'
+  const routes = [...Object.keys(workerEntries), bundlePath, cssPath] as const
 
-  app.get(uiPath, (_req, res) => {
+  let pending: Promise<Map<string, GeneratedFile>> | null = null
+  const ensureBundles = (): Promise<Map<string, GeneratedFile>> =>
+    (pending ??= buildBundles(graphqlEndpoint))
+
+  for (const route of routes) {
+    app.get(route, async (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const files = await ensureBundles()
+        const file = files.get(route)
+        if (!file) {
+          next()
+          return
+        }
+        res.type(file.type).send(file.body)
+      } catch (error) {
+        next(error)
+      }
+    })
+  }
+
+  app.get(uiPath, (_req: Request, res: Response) => {
     res.type('html').send(`<!DOCTYPE html>
 <html lang="en">
 <head>

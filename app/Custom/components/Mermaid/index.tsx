@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import ReactDOM from 'react-dom'
-import mermaid, { MermaidConfig } from 'mermaid'
+import type { MermaidConfig } from 'mermaid'
 import { nanoid } from 'nanoid'
 
 import {
@@ -17,6 +17,13 @@ import {
 } from './styles'
 
 import { useBoolean } from 'app/Custom/hooks/useBoolean'
+
+let mermaidPromise: Promise<typeof import('mermaid')> | null = null
+
+function loadMermaid(): Promise<typeof import('mermaid')> {
+  mermaidPromise ??= import('mermaid')
+  return mermaidPromise
+}
 
 const ExpandIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -73,13 +80,6 @@ export const Mermaid: React.FC<MermaidProps> = ({
     [],
   )
 
-  useEffect(() => {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel,
-    })
-  }, [securityLevel])
-
   const options = JSON.stringify(other)
 
   useEffect(() => {
@@ -90,6 +90,11 @@ export const Mermaid: React.FC<MermaidProps> = ({
 
     const renderDiagram = async () => {
       try {
+        const { default: mermaid } = await loadMermaid()
+        if (cancelled) {
+          return
+        }
+        mermaid.initialize({ startOnLoad: false, securityLevel })
         const id = `mermaid-${nanoid()}`
 
         const program = `

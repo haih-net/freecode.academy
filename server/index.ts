@@ -1,7 +1,7 @@
 import './env'
 import { setupCallSignaling } from './schema/types/CallRoom/helpers/setupCallSignaling'
 import { getDatabase, migrateDatabase } from './database'
-import express, { type ErrorRequestHandler } from 'express'
+import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
 import { logDevError } from './errorLogging'
 import { resolveChatAgentMode } from './chat/mode'
 import { createServer } from 'node:http'
@@ -101,10 +101,11 @@ async function startServer() {
 
   await mountGraphiQL(app)
 
-  const { createRequestHandler } = await import('@react-router/express')
+  let startSsr: (() => void) | null = null
 
   if (dev) {
     // Development: Vite dev server with HMR
+    const { createRequestHandler } = await import('@react-router/express')
     const { createServer: createVite } = await import('vite')
     vite = await createVite({
       server: { middlewareMode: true, ws: { server: httpServer } },
@@ -127,19 +128,55 @@ async function startServer() {
       }),
     )
   } else {
-    // Production: serve static files and prebuilt SSR bundle
+    // Production: static files immediately, SSR bundle in background
     app.use(
       express.static(resolve('shared'), { dotfiles: 'deny', index: false }),
     )
     const sirv = (await import('sirv')).default
     app.use(sirv('build/client', { extensions: [] }))
 
-    const buildUrl: string = pathToFileURL(
-      resolve('build/server/index.js'),
-    ).href
+    let render: RequestHandler | null = null
+    let resolveSsr: () => void = () => undefined
+    let rejectSsr: (error: unknown) => void = () => undefined
+    const ssrReady = new Promise<void>((resolvePromise, rejectPromise) => {
+      resolveSsr = resolvePromise
+      rejectSsr = rejectPromise
+    })
 
-    const build: ServerBuild = (await import(buildUrl)) as ServerBuild
-    app.all('/{*splat}', createRequestHandler({ build }))
+    void ssrReady.catch(() => undefined)
+
+    // Requests that arrive while the bundle loads wait for it instead of 404.
+    app.all('/{*splat}', (req, res, next) => {
+      void ssrReady
+        .then(() => {
+          if (!render) {
+            next()
+            return
+          }
+          render(req, res, next)
+        })
+        .catch(next)
+    })
+
+    // Started after listen: import() blocks the event loop while it evaluates
+    // the module, so the port would not open in time if started earlier.
+    startSsr = () => {
+      const ssrStartedAt = Date.now()
+      void import(pathToFileURL(resolve('build/server/index.js')).href)
+        .then(async (build) => {
+          const { createRequestHandler } = await import('@react-router/express')
+          render = createRequestHandler({ build: build as ServerBuild })
+          resolveSsr()
+          logEvent('info', 'ssr_ready', {
+            durationMs: Date.now() - ssrStartedAt,
+          })
+        })
+        .catch((error: unknown) => {
+          logEvent('error', 'ssr_error', {})
+          logDevError('ssr.load', error)
+          rejectSsr(error)
+        })
+    }
   }
 
   const logRequestError: ErrorRequestHandler = (error, req, _res, next) => {
@@ -154,6 +191,7 @@ async function startServer() {
 
   const port = await listen(httpServer, Number(process.env.PORT || 3000))
   logEvent('info', 'server_ready', { port })
+  startSsr?.()
   process.stdout.write(`Сайт доступен: ${getServerUrls(port).join('\n')}\n`)
 }
 

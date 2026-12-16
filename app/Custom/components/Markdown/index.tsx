@@ -7,7 +7,7 @@ import ReactMarkdown, {
   UrlTransform,
 } from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
-import rehypePrism from 'rehype-prism-plus'
+import rehypePrism from 'rehype-prism-plus/common'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
