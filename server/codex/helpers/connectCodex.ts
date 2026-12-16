@@ -11,6 +11,12 @@ export interface CodexEvent {
   }
 }
 
+export interface CodexServerRequest {
+  id: number | string
+  method: string
+  params: Record<string, unknown>
+}
+
 export function codexSecret(): string {
   const path = process.env.CODEX_TRANSPORT_TOKEN_FILE
   if (!path) {
@@ -22,6 +28,7 @@ export function codexSecret(): string {
 export interface CodexConnection {
   request<T>(method: string, params: object): Promise<T>
   onEvent?: (event: CodexEvent) => void
+  onRequest?: (request: CodexServerRequest) => Promise<unknown>
   onClose?: (error: Error) => void
   close(): void
 }
@@ -96,15 +103,48 @@ export async function connectCodex(): Promise<CodexConnection> {
             call.resolve(message.result)
           }
         } else if (message.method) {
-          ws.send(
-            JSON.stringify({
-              id: message.id,
-              error: {
-                code: -32601,
-                message: 'Инструменты отключены в этом чате',
-              },
-            }),
-          )
+          const request = {
+            id: message.id,
+            method: message.method,
+            params:
+              message.params &&
+              typeof message.params === 'object' &&
+              !Array.isArray(message.params)
+                ? (message.params as Record<string, unknown>)
+                : {},
+          }
+
+          if (client.onRequest) {
+            void client
+              .onRequest(request)
+              .then((result) => {
+                ws.send(JSON.stringify({ id: request.id, result }))
+              })
+              .catch((error: unknown) => {
+                ws.send(
+                  JSON.stringify({
+                    id: request.id,
+                    error: {
+                      code: -32603,
+                      message:
+                        error instanceof Error
+                          ? error.message
+                          : 'Ошибка инструмента',
+                    },
+                  }),
+                )
+              })
+          } else {
+            ws.send(
+              JSON.stringify({
+                id: request.id,
+                error: {
+                  code: -32601,
+                  message: 'Инструменты отключены в этом чате',
+                },
+              }),
+            )
+          }
         }
       } else if (message.method) {
         client.onEvent?.(message)

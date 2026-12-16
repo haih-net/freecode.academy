@@ -2,6 +2,7 @@ import { LlmClient } from '../../llm/client'
 import type { Message, StoredMessage } from '../storage'
 import { buildSystemMessage } from '../systemMessage'
 import { ToolRegistry } from '../tools/registry'
+import type { AgentUser } from '../types'
 
 export interface AgentStorage {
   resolveDialogue: (
@@ -26,6 +27,7 @@ export interface AgentContext<S extends AgentStorage = AgentStorage> {
   storage: S
   chatDialogueId: string
   userId?: string
+  user?: AgentUser
   authorization?: string
   endpoint?: string
   pageUrl?: string
@@ -74,6 +76,6 @@ export function createAgentContext<S extends AgentStorage>(
     signal: input.signal ?? new AbortController().signal,
     client:
       input.client ?? new LlmClient(() => ({ baseUrl, apiKey: config.apiKey })),
-    tools: input.tools ?? new ToolRegistry<S>(),
+    tools: input.tools ?? new ToolRegistry<S>(undefined, input.user),
   }
 }

@@ -51,6 +51,7 @@ HAIH Site — публичная демонстрация разработки �
 
 ```bash
 # Разработка (с горячей перезагрузкой)
+cp .env.sample .env   # затем заполните JWT_SECRET, CHAT_API_KEY и режим агента
 npm ci
 npm run dev
 # → http://127.0.0.1:3000
@@ -84,6 +85,15 @@ docker compose -f compose.yaml -f compose.prod.yaml up -d
 # → http://127.0.0.1:80 (Traefik → Varnish → Node.js)
 # → https://127.0.0.1:443
 ```
+
+По умолчанию контейнер `app` работает от пользователя `APP_UID:APP_GID`
+(`1000:1000`). На сервере, где сайты работают от `root`, задайте `0:0`. Если
+каталоги bind-монтирования ещё не существуют, создайте их заранее от этого
+пользователя. Docker создаёт отсутствующие каталоги от `root`, и тогда
+приложение не сможет в них писать. Это касается `.codex`
+(`CODEX_RUN_HOME_PATH`), `CODEX_HOME_PATH`, `shared`, `uploads`, `storage` и
+`server/database/data`. При изменении
+`APP_UID`/`APP_GID` пересоберите образ `app`.
 
 ### Порты
 

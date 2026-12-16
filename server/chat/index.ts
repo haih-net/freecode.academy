@@ -56,6 +56,7 @@ export const setupChat = ({
         const { currentUser } = await createContext(req, storage.database)
         const context = createAgentContext({
           userId: currentUser?.id,
+          user: currentUser ?? undefined,
           storage,
           pageUrl,
           authorization: req.headers.authorization,

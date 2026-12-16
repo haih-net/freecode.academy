@@ -1,5 +1,13 @@
 import type { AgentContext, AgentStorage } from './agent/context'
 
+export type ToolScope = 'guest' | 'authenticated' | 'active' | 'sudo'
+
+export interface AgentUser {
+  id?: string | null
+  status?: 'newbie' | 'active' | 'blocked' | null
+  sudo?: boolean | null
+}
+
 export interface ToolCall {
   id: string
   type: 'function'
@@ -34,6 +42,7 @@ export interface ToolDefinition {
 
 export interface ChatTool<S extends AgentStorage = AgentStorage> {
   definition: ToolDefinition
+  access?: readonly ToolScope[]
   prepare: (
     args: Record<string, unknown> & { reasoning: string },
   ) => PreparedTool<S>

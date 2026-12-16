@@ -3,8 +3,7 @@ import { setupCallSignaling } from './schema/types/CallRoom/helpers/setupCallSig
 import { getDatabase, migrateDatabase } from './database'
 import express, { type ErrorRequestHandler } from 'express'
 import { logDevError } from './errorLogging'
-import { setupChat } from './chat'
-import { setupCodexChat } from './codex'
+import { resolveChatAgentMode } from './chat/mode'
 import { createServer } from 'node:http'
 import { listen, getServerUrls } from './listen'
 import { resolve } from 'node:path'
@@ -77,8 +76,18 @@ async function startServer() {
 
   setupClientCertificate(app, db)
   setupSitemap(app)
-  setupChat({ app, storage: undefined })
-  setupCodexChat(app)
+  const chatMode = resolveChatAgentMode()
+  if (chatMode === 'legacy') {
+    const { setupChat } = await import('./chat')
+    setupChat({ app, storage: undefined })
+  } else if (chatMode === 'codex') {
+    const { setupCodexChat } = await import('./codex')
+    setupCodexChat(app)
+  } else if (chatMode === 'codex-run') {
+    const { setupCodexRunChat } = await import('./codex/run')
+    setupCodexRunChat(app)
+  }
+  logEvent('info', 'chat_mode', { mode: chatMode })
 
   app.use('/images/resized/', imageResizerMiddleware)
   app.use('/assets/images/', imageResizerMiddleware)

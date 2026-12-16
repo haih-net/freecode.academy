@@ -108,4 +108,6 @@ export async function sendMessageStream(
   }
 }
 
-export const isCodexChat: boolean = import.meta.env.VITE_CHAT_AGENT === 'codex'
+export const isCodexChat: boolean =
+  import.meta.env.VITE_CHAT_AGENT === 'codex' ||
+  import.meta.env.VITE_CHAT_AGENT === 'codex-run'
