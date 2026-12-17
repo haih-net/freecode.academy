@@ -25,10 +25,6 @@ export const AdminChatDialoguesStyled = styled.section`
     overflow-wrap: anywhere;
   }
 
-  .content {
-    white-space: pre-wrap;
-  }
-
   .dialogue-toolbar {
     display: flex;
     flex-wrap: wrap;

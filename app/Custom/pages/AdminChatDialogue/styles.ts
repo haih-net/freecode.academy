@@ -16,11 +16,6 @@ export const AdminChatDialogueStyled = styled.section`
     color: ${theme.colors.text.secondary};
     font-size: 13px;
   }
-  .content {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    line-height: 1.6;
-  }
   [role='alert'] {
     color: #a52424;
   }

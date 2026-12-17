@@ -51,11 +51,6 @@ export const AdminChatMessagesStyled = styled.section`
   .usage-summary small {
     flex-basis: 100%;
   }
-  .content {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    min-width: 0;
-  }
   code {
     display: block;
     overflow-wrap: anywhere;
