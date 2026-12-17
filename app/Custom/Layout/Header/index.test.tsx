@@ -7,7 +7,12 @@ import { Header } from './index'
 
 const { context } = vi.hoisted(() => ({
   context: {
-    user: null as null | { sudo: boolean; username: string },
+    user: null as null | {
+      sudo: boolean
+      username: string
+      email?: string | null
+      emailConfirmed?: boolean | null
+    },
     userLoading: false,
   },
 }))
@@ -23,7 +28,10 @@ vi.mock('../../components/Auth/SignOutButton', () => ({
 }))
 vi.mock('app/Custom/components/UserAvatar', () => ({ UserAvatar: () => null }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllEnvs()
+})
 
 it.each([
   { name: 'гость', user: null, visible: false },
@@ -51,4 +59,58 @@ it.each([
   expect(
     screen.getByRole('link', { name: 'На главную' }).getAttribute('href'),
   ).toBe('/')
+})
+
+it.each([
+  {
+    name: 'email не подтверждён',
+    emailConfirmed: false,
+    visible: true,
+  },
+  {
+    name: 'email подтверждён',
+    emailConfirmed: true,
+    visible: false,
+  },
+  {
+    name: 'email не задан',
+    emailConfirmed: null,
+    visible: false,
+  },
+])('кнопка подтверждения email: $name', ({ emailConfirmed, visible }) => {
+  vi.stubEnv('VITE_CONTACT_CONFIRMATION_ENABLED', 'true')
+  context.user = {
+    sudo: false,
+    username: 'user',
+    email: 'user@example.com',
+    emailConfirmed,
+  }
+  render(
+    <MemoryRouter>
+      <Header />
+    </MemoryRouter>,
+  )
+  const button = screen.queryByRole('button', { name: 'Подтвердите email' })
+  if (visible) {
+    expect(button).not.toBeNull()
+    expect(button?.getAttribute('title')).toBe('Подтвердите email')
+  } else {
+    expect(button).toBeNull()
+  }
+})
+
+it('кнопка подтверждения email скрыта без включённой механики', () => {
+  vi.stubEnv('VITE_CONTACT_CONFIRMATION_ENABLED', '')
+  context.user = {
+    sudo: false,
+    username: 'user',
+    email: 'user@example.com',
+    emailConfirmed: false,
+  }
+  render(
+    <MemoryRouter>
+      <Header />
+    </MemoryRouter>,
+  )
+  expect(screen.queryByRole('button', { name: 'Подтвердите email' })).toBeNull()
 })

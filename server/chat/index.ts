@@ -1,6 +1,7 @@
 import { createContext } from '../context'
 import express, { type Express, type Request, type Response } from 'express'
 import { logDevError } from '../errorLogging'
+import { getSiteOrigin } from '../helpers/getSiteOrigin'
 import { ChatStorage, chatStorage } from './storage'
 import { createChatMessages } from './messages'
 import { parsePageUrl } from './pageContext'
@@ -43,8 +44,7 @@ export const setupChat = ({
       }
       const stream: boolean = req.body.stream ?? true
       const pageUrl = parsePageUrl(req.get('X-Chat-Page-Url'))
-      const origin =
-        req.get('origin') || `${req.protocol}://${req.get('host') || 'unknown'}`
+      const origin = getSiteOrigin(req)
 
       const controller = new AbortController()
       const disconnect = (): void =>

@@ -7,6 +7,7 @@ export interface UserRecord {
   status: UserStatus
   username: string | null
   password: string | null
+  /** DEPRECATED: use Contact table (type = 'email'). Kept for backward compatibility. */
   email: string | null
   fullname: string | null
   image: string | null
@@ -36,4 +37,21 @@ export interface StringFilter {
   endsWith?: string | null
   mode?: 'default' | 'insensitive' | null
   not?: StringFilter | null
+}
+
+export interface ContactRecord {
+  id: string
+  createdAt: Date
+  updatedAt: Date
+  userId: string
+  type: string
+  value: string
+  confirmed: boolean
+  confirmedAt: Date | null
+  isPrimary: boolean
+  lastConfirmationSentAt: Date | null
+  /** HMAC-хеш 6-значного кода подтверждения (сам код только в письме). */
+  confirmationCodeHash: string | null
+  /** Блокировка до этого момента после неудачной попытки ввода кода. */
+  confirmationLockedUntil: Date | null
 }

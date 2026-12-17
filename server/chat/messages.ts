@@ -1,9 +1,7 @@
 import { errorReporter } from '../errorLogging'
 import type { UserRecord } from '../schema/types/User/interfaces'
-import {
-  EmailInput,
-  sendEmail,
-} from '../schema/types/ChatMessage/helpers/sendEmail'
+import { renderPlainText } from '../mail/emailTemplate'
+import { EmailInput, sendEmail } from '../mail/sendEmail'
 import { chatStorage, type ChatStorage, type StoredMessage } from './storage'
 
 export interface ChatMessages {
@@ -90,15 +88,18 @@ export function createChatMessages({
                   subject: previous
                     ? 'Chat conversation resumed'
                     : 'New chat conversation',
-                  text: [
-                    `Site: ${origin}`,
-                    `Dialogue: ${chatDialogueId}`,
-                    `Open dialogue: ${origin.replace(/\/$/, '')}/admin-panel/chat/dialogues/${chatDialogueId}`,
-                    ...(message.pageUrl ? [`Page: ${message.pageUrl}`] : []),
-                    '',
-                    message.content,
-                  ].join('\n'),
+                  text: renderPlainText(
+                    [
+                      `Site: ${origin}`,
+                      `Dialogue: ${chatDialogueId}`,
+                      `Open dialogue: ${origin.replace(/\/$/, '')}/admin-panel/chat/dialogues/${chatDialogueId}`,
+                      ...(message.pageUrl ? [`Page: ${message.pageUrl}`] : []),
+                      '',
+                      message.content,
+                    ].join('\n'),
+                  ),
                   id: message.id,
+                  siteUrl: origin,
                 }),
               )
               .catch((error: unknown) => {

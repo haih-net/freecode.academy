@@ -64,6 +64,8 @@ describe('shared application context', () => {
                     __typename: 'User',
                     id: 'owner',
                     email: null,
+                    emailConfirmed: null,
+                    emailConfirmationResendAvailableAt: null,
                     username: 'owner',
                     fullname: 'Owner',
                     sudo: false,

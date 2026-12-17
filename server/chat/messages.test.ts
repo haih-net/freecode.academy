@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createDatabase, migrateDatabase } from '../database'
 import { ChatStorage, type StoredMessage } from './storage'
 import { createChatMessages } from './messages'
-import type { EmailInput } from '../schema/types/ChatMessage/helpers/sendEmail'
+import type { EmailInput } from '../mail/sendEmail'
 
 const databases: ReturnType<typeof createDatabase>[] = []
 const origin = 'https://example.test'

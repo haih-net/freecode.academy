@@ -14,12 +14,18 @@ function restoreTypes(result: unknown): unknown {
     return result
   }
   const row = result as Record<string, unknown>
-  for (const field of ['createdAt', 'updatedAt', 'expiredAt']) {
+  for (const field of [
+    'createdAt',
+    'updatedAt',
+    'expiredAt',
+    'confirmedAt',
+    'lastConfirmationSentAt',
+  ]) {
     if (typeof row[field] === 'number') {
       row[field] = new Date(row[field])
     }
   }
-  for (const field of ['sudo', 'isAiAgent']) {
+  for (const field of ['sudo', 'isAiAgent', 'confirmed', 'isPrimary']) {
     if (typeof row[field] === 'number') {
       row[field] = Boolean(row[field])
     }

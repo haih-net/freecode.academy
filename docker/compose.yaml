@@ -5,10 +5,11 @@ services:
       args:
         VITE_CLIENT_CERT_LOGIN: ${VITE_CLIENT_CERT_LOGIN:-false}
         VITE_CHAT_AGENT: ${VITE_CHAT_AGENT:-legacy}
+        VITE_CONTACT_CONFIRMATION_ENABLED: ${VITE_CONTACT_CONFIRMATION_ENABLED:-false}
         CODEX_IMAGE: ${CODEX_IMAGE:-local/codex:npm-0.177.4-r1}
         APP_UID: ${APP_UID:-1000}
         APP_GID: ${APP_GID:-1000}
-    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    user: '${APP_UID:-1000}:${APP_GID:-1000}'
     env_file:
       - .env
     init: true
@@ -39,6 +40,7 @@ services:
       CODEX_TRANSPORT_TOKEN_FILE: /codex/home/transport-token
       CODEX_SESSION_DIRECTORY: /codex/home/website-sessions
       VITE_CHAT_AGENT: ${VITE_CHAT_AGENT:-legacy}
+      VITE_CONTACT_CONFIRMATION_ENABLED: ${VITE_CONTACT_CONFIRMATION_ENABLED:-false}
       METRICS_HOST: 0.0.0.0
       METRICS_PORT: '9464'
   codex:

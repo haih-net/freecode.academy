@@ -3,6 +3,11 @@ import { AuthPayload, UserSignupDataInput } from '../inputs'
 import { createToken } from '../helpers/auth'
 import { checkReferrerToken } from '../helpers/checkReferrerToken'
 import { insertUser } from '../helpers/insertUser'
+import { isContactConfirmationEnabled } from '../helpers/contacts'
+import {
+  sendContactConfirmation,
+  toEmailDeliveryError,
+} from '../helpers/contactConfirmation'
 
 export async function signup(
   data: typeof UserSignupDataInput.$inferInput,
@@ -13,10 +18,23 @@ export async function signup(
   }
   const { referrerToken, ...profile } = data
   const referrerId = await checkReferrerToken(referrerToken, ctx.db)
-  return ctx.db.transaction(async (db) => {
+  const result = await ctx.db.transaction(async (db) => {
     const user = await insertUser(db, profile, referrerId)
-    return { success: true, message: null, token: await createToken(user, db) }
+    return { user, token: await createToken(user, db) }
   })
+
+  // Флаг включает только отправку письма и предупреждение в UI.
+  if (isContactConfirmationEnabled() && result.user.email) {
+    try {
+      await sendContactConfirmation(ctx.db, result.user, ctx.req)
+    } catch (error) {
+      throw toEmailDeliveryError(
+        error,
+        'Аккаунт создан, но письмо с подтверждением не отправлено:',
+      )
+    }
+  }
+  return { success: true, message: null, token: result.token }
 }
 builder.mutationField('signup', (t) =>
   t.field({

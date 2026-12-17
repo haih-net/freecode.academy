@@ -3,7 +3,9 @@ import { errorReporter } from '../../../../errorLogging'
 import { chatStorage, type ChatStorage } from '../../../../chat/storage'
 import type { Request } from 'express'
 import { GraphQLError } from 'graphql'
-import { sendEmail } from './sendEmail'
+import { getSiteOrigin } from 'server/helpers/getSiteOrigin'
+import { renderPlainText } from 'server/mail/emailTemplate'
+import { sendEmail } from 'server/mail/sendEmail'
 
 export interface FeedbackInput {
   token: string
@@ -11,11 +13,20 @@ export interface FeedbackInput {
   contacts: string
   message: string
 }
-export type FeedbackDelivery = (text: string, id: string) => Promise<void>
+export type FeedbackDelivery = (
+  text: string,
+  id: string,
+  siteUrl: string,
+) => Promise<void>
 
 export function createFeedback(
-  send: FeedbackDelivery = (text, id) =>
-    sendEmail({ subject: 'Сообщение с сайта', text, id }),
+  send: FeedbackDelivery = (text, id, siteUrl) =>
+    sendEmail({
+      subject: 'Сообщение с сайта',
+      text: renderPlainText(text),
+      id,
+      siteUrl,
+    }),
   now: () => number = Date.now,
   storage: ChatStorage = chatStorage,
 ) {
@@ -131,15 +142,14 @@ export function createFeedback(
         }
         current.receipt = 'Сообщение принято и сохранено. Спасибо за обращение!'
         if (created) {
-          const origin =
-            req.get('origin') ||
-            `${req.protocol}://${req.get('host') || 'unknown'}`
+          const origin = getSiteOrigin(req)
 
           void Promise.resolve()
             .then(() =>
               send(
                 `Сайт: ${origin}\nДиалог: ${chatDialogueId}\nКонтакты:\n${contacts}\n\nСообщение:\n${message}`,
                 chatDialogueId,
+                origin,
               ),
             )
             .catch((error) => {

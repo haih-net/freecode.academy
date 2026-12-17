@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type * as React from 'react'
-import { Link, useLocation } from 'react-router'
-import { MessageCircle, LogIn } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { AlertCircle, LogIn, MessageCircle } from 'lucide-react'
 import {
+  HeaderActionsStyled,
   HeaderInnerStyled,
   HeaderLogoStyled,
   HeaderNavStyled,
@@ -14,6 +15,8 @@ import { useAppContext } from 'app/Custom/components/AppContext'
 import { UserAvatar } from 'app/Custom/components/UserAvatar'
 import { CallsHeader } from 'app/Custom/components/Calls/CallsHeader'
 import { SeparatorStyled } from 'app/Custom/components/Separator/styles'
+import { Button } from 'app/Custom/components/Button'
+import { isContactConfirmationEnabled } from 'app/Custom/helpers/contactConfirmation'
 
 export const Header: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false)
@@ -21,6 +24,7 @@ export const Header: React.FC = () => {
   const accountMenu = useRef<HTMLDetailsElement>(null)
   const header = useRef<HTMLElement>(null)
   const location = useLocation()
+  const navigate = useNavigate()
   const { user, userLoading = true, openFeedback } = useAppContext() ?? {}
 
   const handleFeedback = useCallback(() => {
@@ -38,6 +42,16 @@ export const Header: React.FC = () => {
   useEffect(() => {
     closeMenu()
   }, [location.key, closeMenu])
+
+  const openProfile = useCallback(() => {
+    closeMenu()
+    void navigate('/panel/profile')
+  }, [closeMenu, navigate])
+
+  const emailConfirmationPending =
+    isContactConfirmationEnabled() &&
+    Boolean(user?.email) &&
+    user?.emailConfirmed === false
 
   const toggleMenu = useCallback(() => setIsOpen((previous) => !previous), [])
   const handleBlur = useCallback((event: React.FocusEvent<HTMLElement>) => {
@@ -217,31 +231,45 @@ export const Header: React.FC = () => {
               </Link>
             ))}
         </HeaderNavStyled>
-        <CallsHeader />
-        <button
-          ref={toggle}
-          type="button"
-          className="menu-toggle"
-          aria-label={isOpen ? 'Закрыть меню' : 'Открыть меню'}
-          aria-expanded={isOpen}
-          aria-controls="main-navigation"
-          onClick={toggleMenu}
-        >
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            aria-hidden="true"
+        <HeaderActionsStyled>
+          <CallsHeader />
+          <button
+            ref={toggle}
+            type="button"
+            className="menu-toggle"
+            aria-label={isOpen ? 'Закрыть меню' : 'Открыть меню'}
+            aria-expanded={isOpen}
+            aria-controls="main-navigation"
+            onClick={toggleMenu}
           >
-            <path
-              d={isOpen ? 'M18 6 6 18M6 6l12 12' : 'M4 6h16M4 12h16M4 18h16'}
-            />
-          </svg>
-        </button>
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path
+                d={isOpen ? 'M18 6 6 18M6 6l12 12' : 'M4 6h16M4 12h16M4 18h16'}
+              />
+            </svg>
+          </button>
+          {!userLoading && emailConfirmationPending && (
+            <Button
+              variant="warning"
+              size="icon"
+              className="email-confirmation-button"
+              title="Подтвердите email"
+              aria-label="Подтвердите email"
+              onClick={openProfile}
+            >
+              <AlertCircle size={20} aria-hidden="true" />
+            </Button>
+          )}
+        </HeaderActionsStyled>
       </HeaderInnerStyled>
     </HeaderStyled>
   )

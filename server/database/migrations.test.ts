@@ -56,12 +56,55 @@ it('adopts an existing SQLite database without recreating its tables or losing r
       { name: '20261115000000_call_rooms.mjs' },
       { name: '20261202000000_access_tokens.mjs' },
       { name: '20261215000000_call_sessions.mjs' },
+      { name: '20261217000000_contacts.mjs' },
     ])
     expect((await migrateDatabase(db))[1]).toEqual([])
     expect(await db('User').select('id')).toEqual([{ id: 'existing' }])
     expect(await db('knex_migrations').select('name').orderBy('name')).toEqual(
       migrations,
     )
+  } finally {
+    await db.destroy()
+    vi.unstubAllEnvs()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it('backfills email contacts from the deprecated User.email column as confirmed', async () => {
+  const directory = await mkdtemp(
+    'server/database/data/contacts-backfill-test-',
+  )
+  const filename = join(directory, 'legacy.sqlite')
+  const legacy = new Database(filename)
+  try {
+    initializeSchema(legacy)
+    legacy
+      .prepare('INSERT INTO "User" (id, email) VALUES (?, ?)')
+      .run('legacy-user', 'Legacy@Example.test')
+  } finally {
+    legacy.close()
+  }
+  vi.stubEnv('DATABASE_FILENAME', filename)
+  const db = createDatabase()
+  try {
+    await migrateDatabase(db)
+    const contacts = await db('Contact').select(
+      'userId',
+      'type',
+      'value',
+      'confirmed',
+      'isPrimary',
+    )
+
+    expect(contacts).toEqual([
+      {
+        userId: 'legacy-user',
+        type: 'email',
+        value: 'legacy@example.test',
+        confirmed: true,
+        isPrimary: true,
+      },
+    ])
   } finally {
     await db.destroy()
     vi.unstubAllEnvs()
