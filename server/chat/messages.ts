@@ -80,6 +80,15 @@ export function createChatMessages({
               recipients.add(email)
             }
           }
+          const body = [
+            `Site: ${origin}`,
+            `Dialogue: ${chatDialogueId}`,
+            `Open dialogue: ${origin.replace(/\/$/, '')}/admin-panel/chat/dialogues/${chatDialogueId}`,
+            ...(message.pageUrl ? [`Page: ${message.pageUrl}`] : []),
+            '',
+            message.content,
+          ].join('\n')
+
           for (const to of recipients) {
             void Promise.resolve()
               .then(() =>
@@ -88,16 +97,8 @@ export function createChatMessages({
                   subject: previous
                     ? 'Chat conversation resumed'
                     : 'New chat conversation',
-                  text: renderPlainText(
-                    [
-                      `Site: ${origin}`,
-                      `Dialogue: ${chatDialogueId}`,
-                      `Open dialogue: ${origin.replace(/\/$/, '')}/admin-panel/chat/dialogues/${chatDialogueId}`,
-                      ...(message.pageUrl ? [`Page: ${message.pageUrl}`] : []),
-                      '',
-                      message.content,
-                    ].join('\n'),
-                  ),
+                  html: renderPlainText(body),
+                  text: body,
                   id: message.id,
                   siteUrl: origin,
                 }),

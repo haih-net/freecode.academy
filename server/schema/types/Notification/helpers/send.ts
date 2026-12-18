@@ -22,7 +22,7 @@ export async function sendToRecipients(
     recipients.map(async (recipient) => {
       const { subject, html } = build(recipient)
       try {
-        await sendEmail({ to: recipient.email, subject, text: html, siteUrl })
+        await sendEmail({ to: recipient.email, subject, html, siteUrl })
       } catch (error) {
         errorReporter.error(
           'Не удалось отправить уведомление',

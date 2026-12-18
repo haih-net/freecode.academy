@@ -52,7 +52,11 @@ describe('feedback dialogues', () => {
 
     expect(results[0]).toBe(results[1])
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send.mock.calls[0][0]).toContain('@visitor')
+    const email = send.mock.calls[0][0]
+    expect(email.text).toContain('@visitor')
+    // HTML-часть — настоящая разметка, а не экранированный текст письма.
+    expect(email.html).toContain('<div')
+    expect(email.html).not.toContain('&lt;div')
     const chatDialogueId = await requireDialogue(
       storage,
       token,

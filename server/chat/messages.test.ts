@@ -70,6 +70,9 @@ it('notifies every admin with an email once for concurrent first messages', asyn
   expect(send.mock.calls[0][0]).toMatchObject({
     id: incoming.id,
     subject: 'New chat conversation',
+    html: expect.stringContaining(
+      `${origin}/admin-panel/chat/dialogues/${chatDialogueId}`,
+    ),
     text: expect.stringContaining(
       `${origin}/admin-panel/chat/dialogues/${chatDialogueId}`,
     ),

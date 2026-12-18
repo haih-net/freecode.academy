@@ -161,7 +161,7 @@ export async function requestEmailLogin(
     await sendEmail({
       to: email,
       subject,
-      text: html,
+      html,
       siteUrl: getSiteOrigin(req),
     })
   } catch (error) {

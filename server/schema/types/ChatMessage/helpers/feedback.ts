@@ -13,17 +13,22 @@ export interface FeedbackInput {
   contacts: string
   message: string
 }
+/** Тело письма: HTML-версия и текстовая часть для клиентов без HTML. */
+export interface FeedbackEmail {
+  html: string
+  text: string
+}
 export type FeedbackDelivery = (
-  text: string,
+  email: FeedbackEmail,
   id: string,
   siteUrl: string,
 ) => Promise<void>
 
 export function createFeedback(
-  send: FeedbackDelivery = (text, id, siteUrl) =>
+  send: FeedbackDelivery = (email, id, siteUrl) =>
     sendEmail({
       subject: 'Сообщение с сайта',
-      text: renderPlainText(text),
+      ...email,
       id,
       siteUrl,
     }),
@@ -143,11 +148,12 @@ export function createFeedback(
         current.receipt = 'Сообщение принято и сохранено. Спасибо за обращение!'
         if (created) {
           const origin = getSiteOrigin(req)
+          const body = `Сайт: ${origin}\nДиалог: ${chatDialogueId}\nКонтакты:\n${contacts}\n\nСообщение:\n${message}`
 
           void Promise.resolve()
             .then(() =>
               send(
-                `Сайт: ${origin}\nДиалог: ${chatDialogueId}\nКонтакты:\n${contacts}\n\nСообщение:\n${message}`,
+                { html: renderPlainText(body), text: body },
                 chatDialogueId,
                 origin,
               ),

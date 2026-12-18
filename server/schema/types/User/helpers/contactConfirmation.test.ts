@@ -14,7 +14,7 @@ import { signup } from '../resolvers/signup'
 
 const { sendEmail } = vi.hoisted(() => ({
   sendEmail: vi.fn(
-    async (_input: { to?: string; subject: string; text: string }) => undefined,
+    async (_input: { to?: string; subject: string; html: string }) => undefined,
   ),
 }))
 
@@ -173,7 +173,7 @@ it('confirms by the 6-digit code from the email and rejects a wrong code', async
   const ctx = { db, currentUser: null, req }
   await signup(account, ctx)
 
-  const html = String(sendEmail.mock.calls[0][0].text)
+  const html = String(sendEmail.mock.calls[0][0].html)
   const code = html.match(/email-code[^>]*>(\d{6})</)?.[1]
   expect(code).toMatch(/^\d{6}$/)
   if (!code) {

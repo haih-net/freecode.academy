@@ -133,6 +133,17 @@ export const renderEmail = (content: EmailContent): string => {
 </div>`
 }
 
-/** Оборачивает произвольный plain-text в безопасный HTML с сохранением переносов. */
+/**
+ * HTML-версия произвольного plain-текста: экранирует разметку и сохраняет
+ * переносы. Готовый HTML письма через неё пропускать нельзя — теги будут
+ * показаны как текст. Текстовую часть письма передавайте как есть.
+ */
 export const renderPlainText = (value: string): string =>
   `<div style="margin:0;font-family:${fontFamily};font-size:15px;line-height:1.55;color:#27272a;white-space:pre-wrap;word-break:break-word;">${escapeHtml(value)}</div>`
+
+/** Подвал текстовой части письма. Симметричен HTML-подвалу. */
+export const renderTextFooter = (siteUrl?: string): string =>
+  [
+    'Это автоматическое письмо, отвечать на него не нужно.',
+    ...(siteUrl ? [`Сайт: ${siteUrl}`] : []),
+  ].join('\n')

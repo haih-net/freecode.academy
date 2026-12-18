@@ -12,7 +12,7 @@ import { insertUser } from './insertUser'
 
 const { sendEmail } = vi.hoisted(() => ({
   sendEmail: vi.fn(
-    async (_input: { to?: string; subject: string; text: string }) => undefined,
+    async (_input: { to?: string; subject: string; html: string }) => undefined,
   ),
 }))
 
@@ -50,7 +50,7 @@ function sentHtml(): string {
   if (!call) {
     throw new Error('email was not sent')
   }
-  return String(call[0].text)
+  return String(call[0].html)
 }
 
 function sentCode(): string {

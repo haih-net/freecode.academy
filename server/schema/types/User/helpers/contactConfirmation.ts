@@ -299,7 +299,7 @@ export async function sendContactConfirmation(
     await sendEmail({
       to: contact.value,
       subject,
-      text: html,
+      html,
       siteUrl: getSiteOrigin(req),
     })
   } catch (error) {
