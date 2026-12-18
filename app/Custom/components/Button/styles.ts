@@ -58,6 +58,29 @@ export const ButtonStyled = styled.button`
       background: #eef1e9;
     }
   }
+  &[data-size='icon'] {
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+    border-color: transparent;
+    &:hover:not(:disabled) {
+      background: #eef1e9;
+      border-color: transparent;
+    }
+    & svg {
+      display: block;
+    }
+    &[data-variant='warning'] {
+      color: #a86a00;
+      &:hover:not(:disabled) {
+        background: #fff6de;
+      }
+    }
+  }
   &[data-size='small'] {
     min-height: 34px;
     padding: 6px 12px;

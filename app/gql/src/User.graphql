@@ -80,6 +80,8 @@ fragment User_ on User {
 
 fragment UserNoNesting on User {
   email
+  emailConfirmed
+  emailConfirmationResendAvailableAt
   id
   createdAt
   updatedAt
@@ -96,5 +98,37 @@ fragment UserNoNesting on User {
 mutation createUser($data: UserCreateDataInput!) {
   createUser(data: $data) {
     ...User_
+  }
+}
+
+mutation confirmContact($token: String!) {
+  confirmContact(token: $token)
+}
+
+mutation confirmContactByCode($email: String!, $code: String!) {
+  confirmContactByCode(email: $email, code: $code)
+}
+
+mutation resendContactConfirmation {
+  resendContactConfirmation
+}
+
+mutation requestEmailLogin($identifier: String!) {
+  requestEmailLogin(identifier: $identifier)
+}
+
+mutation signinByEmailCode($identifier: String!, $code: String!) {
+  response: signinByEmailCode(identifier: $identifier, code: $code) {
+    success
+    message
+    token
+  }
+}
+
+mutation signinByEmailToken($token: String!) {
+  response: signinByEmailToken(token: $token) {
+    success
+    message
+    token
   }
 }

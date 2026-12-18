@@ -14,6 +14,21 @@ export interface CallSession {
   name: string
   userId: string | null
 }
+export type CallSessionDate = Date | number | string
+export interface CallSessionLogRecord {
+  id: string
+  roomId: string
+  userId: string | null
+  participantName: string
+  connectedAt: CallSessionDate
+  disconnectedAt: CallSessionDate | null
+}
+export interface CallSessionJournalRecord {
+  totalCount: number
+  anonymousCount: number
+  activeCount: number
+  items: CallSessionLogRecord[]
+}
 export interface CallIceServer {
   urls: string[]
   username?: string

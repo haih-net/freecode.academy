@@ -27,7 +27,9 @@ export function initializeSchema(connection: Database): void {
         createdAt INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
         updatedAt INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
         status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('newbie', 'active', 'blocked')),
-        username TEXT UNIQUE, password TEXT, email TEXT UNIQUE,
+        username TEXT UNIQUE, password TEXT,
+        -- DEPRECATED: use Contact table (type = 'email')
+        email TEXT UNIQUE,
         fullname TEXT, image TEXT, intro TEXT, content TEXT,
         sudo INTEGER NOT NULL DEFAULT 0 CHECK (sudo IN (0, 1)),
         isAiAgent INTEGER NOT NULL DEFAULT 0 CHECK (isAiAgent IN (0, 1)),

@@ -127,4 +127,123 @@ describe('sign in', () => {
       ).disabled,
     ).toBe(false)
   })
+
+  it('requests a one-time code and signs in with it', async () => {
+    const request = vi.fn()
+    const client = new ApolloClient({
+      cache: new InMemoryCache(),
+      link: new ApolloLink(
+        (operation) =>
+          new Observable((observer) => {
+            request(operation.operationName, operation.variables)
+            observer.next({
+              data:
+                operation.operationName === 'requestEmailLogin'
+                  ? { requestEmailLogin: true }
+                  : {
+                      response: {
+                        __typename: 'AuthPayload',
+                        success: true,
+                        token: 'code-token',
+                        message: null,
+                      },
+                    },
+            })
+            observer.complete()
+          }),
+      ),
+    })
+
+    const onSuccess = vi.fn()
+    render(
+      <ApolloProvider client={client}>
+        <SignInForm onSuccessHandler={onSuccess} />
+      </ApolloProvider>,
+    )
+    fireEvent.change(screen.getByLabelText('Логин или электронная почта'), {
+      target: { value: 'user@example.test' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Забыли пароль? Войти по коду' }),
+    )
+
+    // Форма переключается сразу, пароль не требуется.
+    expect(screen.queryByLabelText('Пароль')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Получить код' }))
+
+    const codeInput = await screen.findByLabelText('Код из письма')
+    expect(request).toHaveBeenCalledWith('requestEmailLogin', {
+      identifier: 'user@example.test',
+    })
+    fireEvent.change(codeInput, { target: { value: '123456' } })
+    fireEvent.submit(codeInput.closest('form') as HTMLFormElement)
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(request).toHaveBeenCalledWith('signinByEmailCode', {
+      identifier: 'user@example.test',
+      code: '123456',
+    })
+    expect(localStorage.getItem('token')).toBe('code-token')
+  })
+
+  it('shows why no letter was sent instead of a false success', async () => {
+    const client = new ApolloClient({
+      cache: new InMemoryCache(),
+      link: new ApolloLink(
+        () =>
+          new Observable((observer) => {
+            observer.next({
+              errors: [
+                {
+                  message: 'Пользователь с таким логином или почтой не найден',
+                },
+              ],
+            })
+            observer.complete()
+          }),
+      ),
+    })
+
+    render(
+      <ApolloProvider client={client}>
+        <SignInForm />
+      </ApolloProvider>,
+    )
+    fireEvent.change(screen.getByLabelText('Логин или электронная почта'), {
+      target: { value: 'ghost@example.test' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Забыли пароль? Войти по коду' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Получить код' }))
+
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Пользователь с таким логином или почтой не найден',
+    )
+    expect(screen.queryByLabelText('Код из письма')).toBeNull()
+    expect(screen.queryByText(/Письмо с кодом отправлено/)).toBeNull()
+  })
+
+  it('switches to the code form even when the login field is empty', async () => {
+    const client = new ApolloClient({
+      cache: new InMemoryCache(),
+      link: ApolloLink.empty(),
+    })
+
+    render(
+      <ApolloProvider client={client}>
+        <SignInForm />
+      </ApolloProvider>,
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Забыли пароль? Войти по коду' }),
+    )
+    expect(screen.queryByLabelText('Пароль')).toBeNull()
+    expect(screen.getByLabelText('Логин или электронная почта')).toHaveProperty(
+      'value',
+      '',
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })

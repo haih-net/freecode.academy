@@ -2,11 +2,15 @@ import { LlmClient } from '../../llm/client'
 import type { Message, StoredMessage } from '../storage'
 import { buildSystemMessage } from '../systemMessage'
 import { ToolRegistry } from '../tools/registry'
+import type { AgentUser } from '../types'
 
 export interface AgentStorage {
-  verify: (authorization: string | undefined) => Promise<string | null>
-  read: (chatId: string) => Promise<Message[]>
-  append: (chatId: string, message: StoredMessage) => Promise<void>
+  resolveDialogue: (
+    token: string | undefined,
+    userId?: string,
+  ) => Promise<string | null>
+  read: (chatDialogueId: string) => Promise<Message[]>
+  append: (chatDialogueId: string, message: StoredMessage) => Promise<void>
 }
 
 export interface AgentConfig {
@@ -22,7 +26,9 @@ export interface AgentConfig {
 
 export interface AgentContext<S extends AgentStorage = AgentStorage> {
   storage: S
-  chatId: string
+  chatDialogueId: string
+  userId?: string
+  user?: AgentUser
   authorization?: string
   endpoint?: string
   pageUrl?: string
@@ -35,7 +41,7 @@ export interface AgentContext<S extends AgentStorage = AgentStorage> {
 
 export type AgentRunContext<S extends AgentStorage = AgentStorage> = Omit<
   AgentContext<S>,
-  'chatId'
+  'chatDialogueId'
 >
 
 export type AgentContextInput<S extends AgentStorage = AgentStorage> = Pick<
@@ -43,7 +49,7 @@ export type AgentContextInput<S extends AgentStorage = AgentStorage> = Pick<
   'storage' | 'endpoint'
 > &
   Partial<
-    Omit<AgentContext<S>, 'storage' | 'chatId' | 'endpoint' | 'config'>
+    Omit<AgentContext<S>, 'storage' | 'chatDialogueId' | 'endpoint' | 'config'>
   > & {
     config?: Partial<AgentConfig>
   }
@@ -54,7 +60,7 @@ export function createAgentContext<S extends AgentStorage>(
   const config: AgentConfig = {
     apiBaseUrl: process.env.CHAT_API_BASE_URL,
     apiKey: process.env.CHAT_API_KEY,
-    model: process.env.CHAT_MODEL || 'google/gemini-3.1-flash-lite-preview',
+    model: process.env.CHAT_MODEL || 'deepseek/deepseek-v4.1-flash-1017',
     systemMessage: buildSystemMessage(),
     timeoutMs: 120000,
     toolExplanations:
@@ -72,6 +78,6 @@ export function createAgentContext<S extends AgentStorage>(
     signal: input.signal ?? new AbortController().signal,
     client:
       input.client ?? new LlmClient(() => ({ baseUrl, apiKey: config.apiKey })),
-    tools: input.tools ?? new ToolRegistry<S>(),
+    tools: input.tools ?? new ToolRegistry<S>(undefined, input.user),
   }
 }

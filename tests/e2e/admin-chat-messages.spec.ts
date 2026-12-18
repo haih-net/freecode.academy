@@ -8,8 +8,10 @@ for (const sudo of [false, true]) {
     const operations: string[] = []
     const entries = Array.from({ length: 21 }, (_, index) => ({
       __typename: 'ChatMessageIndex',
-      id: `message-${index}`,
-      chatId: 'a'.repeat(48),
+      id: `${'a'.repeat(48)}:message-${index}`,
+      messageId: `message-${index}`,
+      chatDialogueId: 'a'.repeat(48),
+      userId: null,
       role: index % 2 ? 'assistant' : 'user',
       success: index === 20 ? false : index === 0 ? null : true,
       status: index === 20 ? 'error' : index === 0 ? 'unknown' : 'success',
@@ -21,7 +23,7 @@ for (const sudo of [false, true]) {
     await page.route(/\/api\/?$/, async (route) => {
       const { operationName, variables } = route.request().postDataJSON() as {
         operationName: string
-        variables: { messageId: string }
+        variables: { messageId: string; skip?: number; take?: number }
       }
 
       operations.push(operationName)
@@ -39,8 +41,15 @@ for (const sudo of [false, true]) {
             },
           }
           break
-        case 'chatMessageIndexes':
-          data = { chatMessageIndexes: entries }
+        case 'chatMessageIndexes': {
+          const ordered = [...entries].reverse()
+          const skip = variables.skip ?? 0
+          const take = variables.take ?? ordered.length
+          data = { chatMessageIndexes: ordered.slice(skip, skip + take) }
+          break
+        }
+        case 'chatMessageIndexesCount':
+          data = { chatMessageIndexesCount: entries.length }
           break
         case 'chatMessage':
           details.push(variables.messageId)
@@ -126,14 +135,14 @@ for (const sudo of [false, true]) {
     ).toBeVisible()
     await expect.poll(() => details.length).toBe(10)
     expect(details).not.toContain('message-0')
-    await page.getByRole('button', { name: 'Далее' }).click()
+    await page.getByRole('link', { name: 'Далее' }).click()
     await expect(page.locator('article.message-card')).toHaveCount(10)
     await expect(
       page.getByText('Текст message-1', { exact: true }),
     ).toBeVisible()
     await expect.poll(() => details.length).toBe(20)
     expect(details).not.toContain('message-0')
-    await page.getByRole('button', { name: 'Далее' }).click()
+    await page.getByRole('link', { name: 'Далее' }).click()
     await expect(page.locator('article.message-card')).toHaveCount(1)
     await expect(page.getByText('Не записан', { exact: true })).toBeVisible()
     await expect(

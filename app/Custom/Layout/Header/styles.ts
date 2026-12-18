@@ -220,3 +220,17 @@ export const HeaderStyled = styled.header`
     border-top: 1px solid ${theme.colors.border};
   }
 `
+
+export const HeaderActionsStyled = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+  & > div {
+    margin-left: 0;
+  }
+  @media (min-width: ${theme.breakpoints.sm}px) {
+    gap: 12px;
+  }
+`

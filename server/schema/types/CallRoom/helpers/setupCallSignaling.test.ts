@@ -15,7 +15,7 @@ import type { CallServerMessage } from '../../../../../app/Custom/components/Cal
 describe('call signaling sessions', () => {
   let db: Knex
   let server: Server
-  let stop: () => void
+  let stop: () => Promise<void>
   let origin: string
   const sockets: WebSocket[] = []
   beforeEach(async () => {
@@ -36,6 +36,14 @@ describe('call signaling sessions', () => {
       table.string('status')
       table.string('image')
     })
+    await db.schema.createTable('CallSession', (table) => {
+      table.string('id').primary()
+      table.string('roomId')
+      table.string('userId')
+      table.string('participantName')
+      table.bigInteger('connectedAt')
+      table.bigInteger('disconnectedAt')
+    })
     await db('CallRoom').insert({
       id: 'room',
       version: 1,
@@ -49,7 +57,7 @@ describe('call signaling sessions', () => {
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   })
   afterEach(async () => {
-    stop()
+    await stop()
     for (const socket of sockets.splice(0)) {
       socket.terminate()
     }
@@ -73,7 +81,13 @@ describe('call signaling sessions', () => {
       ([raw]) => JSON.parse(raw.toString()) as CallServerMessage,
     )
   }
-  async function join(): Promise<{
+  async function join(
+    session: Partial<{
+      id: string
+      name: string
+      userId: string | null
+    }> = {},
+  ): Promise<{
     socket: WebSocket
     welcome: Extract<CallServerMessage, { type: 'welcome' }>
   }> {
@@ -83,10 +97,10 @@ describe('call signaling sessions', () => {
       JSON.stringify({
         type: 'join',
         token: createCallSessionToken({
-          id: crypto.randomUUID(),
+          id: session.id ?? crypto.randomUUID(),
           roomId: 'room',
-          name: 'Гость',
-          userId: null,
+          name: session.name ?? 'Гость',
+          userId: session.userId ?? null,
         }),
       }),
     )
@@ -96,6 +110,73 @@ describe('call signaling sessions', () => {
     }
     return { socket, welcome }
   }
+  it('records each websocket connection separately and closes its own journal row', async () => {
+    await db('User').insert({
+      id: 'user',
+      status: 'active',
+      image: null,
+    })
+    const first = await join({ name: 'Гость', userId: null })
+    const second = await join({ name: 'Ирина', userId: 'user' })
+    const third = await join({ name: 'Ирина', userId: 'user' })
+
+    const sessions = await db('CallSession').orderBy('connectedAt')
+    expect(sessions).toHaveLength(3)
+    expect(sessions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          roomId: 'room',
+          userId: null,
+          participantName: 'Аноним',
+          disconnectedAt: null,
+        }),
+        expect.objectContaining({
+          roomId: 'room',
+          userId: 'user',
+          participantName: 'Ирина',
+          disconnectedAt: null,
+        }),
+      ]),
+    )
+    expect(new Set(sessions.map((session) => session.id)).size).toBe(3)
+
+    first.socket.close()
+    second.socket.close()
+    await vi.waitFor(async () => {
+      const closed = await db('CallSession').whereNotNull('disconnectedAt')
+      expect(closed).toHaveLength(2)
+    })
+    const stillOpen = await db('CallSession').whereNull('disconnectedAt')
+    expect(stillOpen).toHaveLength(1)
+    expect(stillOpen[0].userId).toBe('user')
+    third.socket.close()
+  })
+  it('closes journal rows on shutdown and after a signaling restart', async () => {
+    await join()
+    await stop()
+    expect(
+      (await db('CallSession').first('disconnectedAt'))?.disconnectedAt,
+    ).not.toBeNull()
+
+    await db('CallSession').insert({
+      id: 'from-previous-process',
+      roomId: 'room',
+      userId: null,
+      participantName: 'Аноним',
+      connectedAt: new Date(),
+      disconnectedAt: null,
+    })
+    stop = setupCallSignaling(server, db)
+    await join()
+
+    expect(
+      (
+        await db('CallSession')
+          .where({ id: 'from-previous-process' })
+          .first('disconnectedAt')
+      )?.disconnectedAt,
+    ).not.toBeNull()
+  })
   it('retains identity and presence across a disconnect and allows resuming after a code change', async () => {
     const first = await join()
     const second = await join()
@@ -130,7 +211,7 @@ describe('call signaling sessions', () => {
   })
   it('resumes after a signaling restart, but rejects a newly restricted or closed room', async () => {
     const first = await join()
-    stop()
+    await stop()
     stop = setupCallSignaling(server, db)
     const resumed = await open()
     const result = message(resumed)

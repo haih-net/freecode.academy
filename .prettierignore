@@ -3,6 +3,7 @@ generated
 /server/database/data
 /storage
 /uploads
+/shared
 /project
 /node_modules
 /build
@@ -22,3 +23,5 @@ generated
 
 /docker/codex/home
 /docker/codex/bin
+
+/.codex

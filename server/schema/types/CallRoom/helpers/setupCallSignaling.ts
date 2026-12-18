@@ -13,6 +13,7 @@ import { getCallIceServers } from './getCallIceServers'
 
 interface CallClient {
   id: string
+  connectionId: string
   roomId: string
   name: string
   userId: string | null
@@ -23,11 +24,48 @@ interface CallClient {
   disconnectedAt: number | null
 }
 
-export function setupCallSignaling(server: Server, db: Knex): () => void {
+export function setupCallSignaling(
+  server: Server,
+  db: Knex,
+): () => Promise<void> {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 0 })
   const clients: Map<string, CallClient> = new Map()
+  const activeConnections: Set<string> = new Set()
+  const connectionEndings: Set<Promise<void>> = new Set()
+  const handlers: Set<Promise<void>> = new Set()
   const epoch = randomUUID()
   let shuttingDown = false
+  const previousConnectionsClosed: Promise<void> = db('CallSession')
+    .whereNull('disconnectedAt')
+    .update({ disconnectedAt: new Date() })
+    .then(() => undefined)
+
+  const finishConnection = (id: string): Promise<void> => {
+    const ending = db('CallSession')
+      .where({ id })
+      .whereNull('disconnectedAt')
+      .update({ disconnectedAt: new Date() })
+      .then(() => undefined)
+
+    connectionEndings.add(ending)
+    void ending
+      .finally(() => {
+        activeConnections.delete(id)
+        connectionEndings.delete(ending)
+      })
+      .catch(() => undefined)
+    return ending
+  }
+
+  const finishClientConnection = (client: CallClient): void => {
+    if (!activeConnections.has(client.connectionId)) {
+      return
+    }
+    void finishConnection(client.connectionId).catch((error: unknown) => {
+      console.error('Call session completion error:', error)
+    })
+  }
+
   const send = (socket: WebSocket, data: unknown): void => {
     if (socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify(data))
@@ -46,6 +84,7 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
     if (clients.get(client.id) !== client) {
       return
     }
+    finishClientConnection(client)
     clearTimeout(client.disconnectTimer)
     clients.delete(client.id)
     broadcast(client.roomId, { type: 'left', id: client.id })
@@ -122,6 +161,7 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
   server.on('upgrade', onUpgrade)
   wss.on('connection', (socket) => {
     let client: CallClient | undefined
+    let connectionId: string | null = null
     let joining = false
     socket.on('error', (error) =>
       console.error('Call signaling socket error:', error.message),
@@ -132,6 +172,11 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
       }
     })
     socket.on('close', () => {
+      if (connectionId && activeConnections.has(connectionId)) {
+        void finishConnection(connectionId).catch((error: unknown) => {
+          console.error('Call session completion error:', error)
+        })
+      }
       if (
         client &&
         client.socket === socket &&
@@ -153,7 +198,10 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
       }
     })
     socket.on('message', (raw) => {
-      void (async (): Promise<void> => {
+      const handler = (async (): Promise<void> => {
+        if (shuttingDown) {
+          return
+        }
         const data: unknown = JSON.parse(raw.toString())
         if (!data || typeof data !== 'object' || !('type' in data)) {
           throw new Error('Некорректное сообщение')
@@ -165,6 +213,7 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
           }
           joining = true
           const session: CallSession = readCallSessionToken(msg.token)
+          await previousConnectionsClosed
           let image: string | null = null
           if (session.userId) {
             const user = await db('User')
@@ -185,13 +234,28 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
           if (room.authenticatedOnly && !session.userId) {
             throw new Error('Для входа в эту комнату нужна авторизация')
           }
-          if (socket.readyState !== WebSocket.OPEN) {
+          if (shuttingDown || socket.readyState !== WebSocket.OPEN) {
+            return
+          }
+          connectionId = randomUUID()
+          await db('CallSession').insert({
+            id: connectionId,
+            roomId: room.id,
+            userId: session.userId,
+            participantName: session.userId ? session.name : 'Аноним',
+            connectedAt: new Date(),
+            disconnectedAt: null,
+          })
+          activeConnections.add(connectionId)
+          if (shuttingDown || socket.readyState !== WebSocket.OPEN) {
+            await finishConnection(connectionId)
             return
           }
           const previous = clients.get(session.id)
           clearTimeout(previous?.disconnectTimer)
           client = {
             ...session,
+            connectionId,
             image,
             socket,
             alive: true,
@@ -208,6 +272,9 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
 
           clients.set(client.id, client)
           // A late close from the replaced socket must not remove the resumed session.
+          if (previous) {
+            finishClientConnection(previous)
+          }
           previous?.socket.close(4001, 'Session replaced')
           send(socket, {
             type: 'welcome',
@@ -325,6 +392,9 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
         })
         socket.close(1008, 'Invalid message')
       })
+
+      handlers.add(handler)
+      void handler.finally(() => handlers.delete(handler))
     })
   })
   const heartbeat = setInterval(() => {
@@ -342,7 +412,7 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
   }, 15000)
 
   heartbeat.unref()
-  return () => {
+  return async () => {
     shuttingDown = true
     clearInterval(heartbeat)
     server.off('upgrade', onUpgrade)
@@ -352,10 +422,19 @@ export function setupCallSignaling(server: Server, db: Knex): () => void {
     for (const socket of wss.clients) {
       socket.terminate()
     }
+    await Promise.allSettled([...handlers])
+    for (const id of [...activeConnections]) {
+      finishConnection(id).catch((error: unknown) => {
+        console.error('Call session completion error:', error)
+      })
+    }
     for (const client of clients.values()) {
       clearTimeout(client.disconnectTimer)
     }
     clients.clear()
     wss.close()
+    while (connectionEndings.size > 0) {
+      await Promise.allSettled([...connectionEndings])
+    }
   }
 }

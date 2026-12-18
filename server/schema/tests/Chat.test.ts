@@ -1,3 +1,6 @@
+import { createToken } from '../types/User/helpers/auth'
+import { requireDialogue } from '../../chat/testing/requireDialogue'
+import * as auth from '../types/User/helpers/auth'
 import { createRequire } from 'node:module'
 import { createDatabase, migrateDatabase } from '../../database'
 import { expect, it, vi } from 'vitest'
@@ -12,46 +15,42 @@ it('выдаёт гостевой токен через GraphQL с сохран�
   const database = createDatabase()
   await migrateDatabase(database)
   const storage = new ChatStorage(database)
-  const issue = vi
-    .spyOn(chatStorage, 'issue')
-    .mockImplementation(() => storage.issue())
-
-  const db = vi.fn(() => {
-    throw new Error('Unexpected context database access')
-  })
 
   try {
     const result = await graphql({
       schema,
-      source: 'mutation CreateChatToken { createChatToken(data: {}) }',
-      contextValue: { currentUser: null, db },
+      source: 'mutation { createAccessToken }',
+      contextValue: { currentUser: null, db: database },
     })
 
     expect(result.errors).toBeUndefined()
-    const token = result.data?.createChatToken as string
-    expect(await new ChatStorage(database).verify(`Bearer ${token}`)).toBe(
-      token.split('.')[0],
-    )
-    expect(await storage.read(token.split('.')[0])).toEqual([])
-    expect(db).not.toHaveBeenCalled()
+    const token = result.data?.createAccessToken as string
+    expect(await auth.verifyToken(token, database)).toMatchObject({
+      userId: null,
+    })
+    expect(await auth.authenticate(token, database)).toBeNull()
+    expect(await database('User')).toEqual([])
+    expect(await storage.listDialogues()).toEqual([])
   } finally {
-    issue.mockRestore()
     await database.destroy()
   }
 })
 
 it('возвращает GraphQL-ошибку без внутренних путей хранилища', async () => {
   const issue = vi
-    .spyOn(chatStorage, 'issue')
+    .spyOn(auth, 'createToken')
     .mockRejectedValue(new Error('EACCES /private/path'))
 
   try {
     const result = await graphql({
       schema,
-      source: 'mutation { createChatToken(data: {}) }',
+      source: 'mutation { createAccessToken }',
+      contextValue: { currentUser: null },
     })
 
-    expect(result.errors?.[0].message).toBe('Не удалось создать чат')
+    expect(result.errors?.[0].message).toBe(
+      'Не удалось получить доступ к сайту',
+    )
     expect(result.data).toBeNull()
   } finally {
     issue.mockRestore()
@@ -66,8 +65,8 @@ it('закрывает индекс и отдельные сообщения д�
     for (const currentUser of [null, { sudo: false }]) {
       for (const source of [
         '{ chatMessageIndexes { id } }',
-        '{ chatDialogues { chatId createdAt } }',
-        '{ chatMessage(chatId:"test", messageId:"test") { content } }',
+        '{ chatDialogues { id createdAt } }',
+        '{ chatMessage(chatDialogueId:"test", messageId:"test") { content } }',
       ]) {
         const result = await graphql({
           schema,
@@ -92,9 +91,9 @@ it('выдаёт диалог только судо или владельцу п
   const database = createDatabase()
   await migrateDatabase(database)
   const storage = new ChatStorage(database)
-  const token = await storage.issue()
-  const other = await storage.issue()
-  const chatId = token.split('.')[0]
+  const token = await createToken(null, storage.database)
+  const other = await createToken(null, storage.database)
+  const chatDialogueId = await requireDialogue(storage, token)
   const message = {
     id: 'user-test',
     createdAt: new Date().toISOString(),
@@ -102,28 +101,28 @@ it('выдаёт диалог только судо или владельцу п
     content: 'Личное сообщение',
   }
 
-  await storage.append(chatId, message)
+  await storage.append(chatDialogueId, message)
   const read = vi
     .spyOn(chatStorage, 'read')
     .mockImplementation((id) => storage.read(id))
 
   const verify = vi
-    .spyOn(chatStorage, 'verify')
-    .mockImplementation((value) => storage.verify(value))
+    .spyOn(chatStorage, 'hasAccess')
+    .mockImplementation((id, value) => storage.hasAccess(id, value))
 
   const list = vi
     .spyOn(chatStorage, 'listMessages')
     .mockImplementation(() => storage.listMessages())
 
   const source =
-    'query($chatId:String!,$token:String){chatMessages(chatId:$chatId,token:$token){id content createdAt}}'
+    'query($chatDialogueId:String!,$token:String){chatMessages(chatDialogueId:$chatDialogueId,token:$token){id content createdAt}}'
 
   try {
     for (const access of [undefined, other, `${token}bad`]) {
       const result = await graphql({
         schema,
         source,
-        variableValues: { chatId, token: access },
+        variableValues: { chatDialogueId, token: access },
         contextValue: { currentUser: null, req: { headers: {} } },
       })
 
@@ -134,13 +133,13 @@ it('выдаёт диалог только судо или владельцу п
       { currentUser: { sudo: true }, req: { headers: {} } },
       {
         currentUser: null,
-        req: { headers: { 'dialog-token': token } },
+        req: { headers: { 'access-token': token } },
       },
     ]) {
       const result = await graphql({
         schema,
         source,
-        variableValues: { chatId },
+        variableValues: { chatDialogueId },
         contextValue,
       })
 
@@ -156,7 +155,7 @@ it('выдаёт диалог только судо или владельцу п
     const own = await graphql({
       schema,
       source,
-      variableValues: { chatId, token },
+      variableValues: { chatDialogueId, token },
       contextValue: { currentUser: null, req: { headers: {} } },
     })
 
@@ -164,14 +163,14 @@ it('выдаёт диалог только судо или владельцу п
     const admin = await graphql({
       schema,
       source:
-        'query($chatId:String!){chatMessageIndexes{id chatId} chatMessage(chatId:$chatId,messageId:"user-test"){content}}',
-      variableValues: { chatId },
-      contextValue: { currentUser: { sudo: true } },
+        'query($chatDialogueId:String!){chatMessageIndexes{messageId chatDialogueId} chatMessage(chatDialogueId:$chatDialogueId,messageId:"user-test"){content}}',
+      variableValues: { chatDialogueId },
+      contextValue: { currentUser: { sudo: true }, db: database },
     })
 
     expect(admin.errors).toBeUndefined()
     expect(admin.data?.chatMessageIndexes).toEqual([
-      { id: 'user-test', chatId },
+      { messageId: 'user-test', chatDialogueId },
     ])
     expect(admin.data?.chatMessage).toEqual({ content: message.content })
     await expect(storage.read('../private')).rejects.toThrow(
@@ -193,12 +192,13 @@ it('shows tool logs only in the administrator dialogue', async () => {
     { role: 'assistant', content: 'Answer' },
   ])
 
-  const verify = vi.spyOn(chatStorage, 'verify').mockResolvedValue('chat')
+  const verify = vi.spyOn(chatStorage, 'hasAccess').mockResolvedValue(true)
   try {
     for (const sudo of [true, false]) {
       const result = await graphql({
         schema,
-        source: '{ chatMessages(chatId: "chat", token: "token") { role } }',
+        source:
+          '{ chatMessages(chatDialogueId: "chat", token: "token") { role } }',
         contextValue: {
           currentUser: sudo ? { sudo } : null,
           req: { headers: {} },
@@ -224,15 +224,15 @@ it('возвращает сохранённые токены из БД и соо
   const database = createDatabase()
   await migrateDatabase(database)
   const storage = new ChatStorage(database)
-  const token = await storage.issue()
-  const chatId = token.split('.')[0]
-  await storage.append(chatId, {
+  const token = await createToken(null, storage.database)
+  const chatDialogueId = await requireDialogue(storage, token)
+  await storage.append(chatDialogueId, {
     id: 'old',
     role: 'user',
     content: 'Вопрос',
     createdAt: new Date().toISOString(),
   })
-  await storage.append(chatId, {
+  await storage.append(chatDialogueId, {
     id: 'answer',
     role: 'assistant',
     content: 'Ответ',
@@ -243,20 +243,16 @@ it('возвращает сохранённые токены из БД и соо
     .spyOn(chatStorage, 'read')
     .mockImplementation((id) => storage.read(id))
 
-  const list = vi
-    .spyOn(chatStorage, 'listMessages')
-    .mockImplementation(() => storage.listMessages())
-
   try {
     const result = await graphql({
       schema,
-      source: `query($chatId: String!) {
+      source: `query($chatDialogueId: String!) {
         chatMessageIndexes { usage { inputTokens cachedTokens outputTokens } }
-        chatMessage(chatId: $chatId, messageId: "answer") { usage { inputTokens cachedTokens outputTokens } }
-        chatMessages(chatId: $chatId) { usage { inputTokens cachedTokens outputTokens } }
+        chatMessage(chatDialogueId: $chatDialogueId, messageId: "answer") { usage { inputTokens cachedTokens outputTokens } }
+        chatMessages(chatDialogueId: $chatDialogueId) { usage { inputTokens cachedTokens outputTokens } }
       }`,
-      variableValues: { chatId },
-      contextValue: { currentUser: { sudo: true } },
+      variableValues: { chatDialogueId },
+      contextValue: { currentUser: { sudo: true }, db: database },
     })
 
     expect(result.errors).toBeUndefined()
@@ -268,36 +264,98 @@ it('возвращает сохранённые токены из БД и соо
     expect(result.data?.chatMessage).toEqual({ usage })
   } finally {
     read.mockRestore()
-    list.mockRestore()
     await database.destroy()
   }
 })
 
 it('returns the dialogue index for administrators', async () => {
-  const entries = [
-    {
-      chatId: 'a'.repeat(48),
-      createdAt: '2026-10-17T12:00:00.000Z',
-      channel: 'chat' as const,
-    },
-  ]
+  const database = createDatabase()
+  await migrateDatabase(database)
+  const id = 'a'.repeat(48)
+  const createdAt = new Date('2026-10-17T12:00:00.000Z')
+  await database('ChatDialogue').insert({
+    id,
+    userId: null,
+    createdAt,
+    channel: 'chat',
+  })
 
-  const list = vi.spyOn(chatStorage, 'listDialogues').mockResolvedValue(entries)
-  const read = vi.spyOn(chatStorage, 'read')
   try {
     const result = await graphql({
       schema,
-      source: '{ chatDialogues { chatId createdAt channel } }',
-      contextValue: { currentUser: { sudo: true } },
+      source: '{ chatDialogues { id userId createdAt channel } }',
+      contextValue: { currentUser: { sudo: true }, db: database },
     })
 
     expect(result.errors).toBeUndefined()
-    expect(result.data?.chatDialogues).toEqual(entries)
-    expect(read).not.toHaveBeenCalled()
-    expect(list).toHaveBeenCalledOnce()
+    expect(result.data?.chatDialogues).toEqual([
+      {
+        id,
+        userId: null,
+        createdAt,
+        channel: 'chat',
+      },
+    ])
   } finally {
-    list.mockRestore()
-    read.mockRestore()
+    await database.destroy()
+  }
+})
+
+it('sorts and paginates dialogues and message indexes from arguments', async () => {
+  const database = createDatabase()
+  await migrateDatabase(database)
+  const storage = new ChatStorage(database)
+  const dialogues = [
+    { id: 'a'.repeat(48), createdAt: new Date('2026-10-17T12:00:00Z') },
+    { id: 'b'.repeat(48), createdAt: new Date('2026-10-17T13:00:00Z') },
+    { id: 'c'.repeat(48), createdAt: new Date('2026-10-17T14:00:00Z') },
+  ]
+
+  for (const dialogue of dialogues) {
+    await database('ChatDialogue').insert({
+      ...dialogue,
+      userId: null,
+      channel: 'chat',
+    })
+  }
+  const chatDialogueId = dialogues[0].id
+  const messages = ['first', 'second', 'third']
+  for (const [index, id] of messages.entries()) {
+    await storage.append(chatDialogueId, {
+      id,
+      role: 'user',
+      content: id,
+      createdAt: `2026-10-17T1${index}:00:00.000Z`,
+    })
+  }
+
+  try {
+    const result = await graphql({
+      schema,
+      source: `query($orderBy: ChatDialogueOrderByInput, $skip: Int, $take: Int) {
+        chatDialogues(orderBy: $orderBy, skip: $skip, take: $take) { id }
+        chatDialoguesCount
+        chatMessageIndexes(orderBy: { createdAt: desc }, take: 2) { messageId }
+        chatMessageIndexesCount(where: { chatDialogueId: "${chatDialogueId}" })
+      }`,
+      variableValues: {
+        orderBy: { createdAt: 'desc' },
+        skip: 1,
+        take: 1,
+      },
+      contextValue: { currentUser: { sudo: true }, db: database },
+    })
+
+    expect(result.errors).toBeUndefined()
+    expect(result.data?.chatDialogues).toEqual([{ id: dialogues[1].id }])
+    expect(result.data?.chatDialoguesCount).toBe(dialogues.length)
+    expect(result.data?.chatMessageIndexes).toEqual([
+      { messageId: 'third' },
+      { messageId: 'second' },
+    ])
+    expect(result.data?.chatMessageIndexesCount).toBe(3)
+  } finally {
+    await database.destroy()
   }
 })
 
@@ -305,28 +363,31 @@ it('creates feedback channels and exposes them to administrators', async () => {
   const database = createDatabase()
   await migrateDatabase(database)
   const storage = new ChatStorage(database)
-  const issue = vi
-    .spyOn(chatStorage, 'issue')
-    .mockImplementation((channel) => storage.issue(channel))
-
-  const list = vi
-    .spyOn(chatStorage, 'listDialogues')
-    .mockImplementation(() => storage.listDialogues())
 
   try {
     const created = await graphql({
       schema,
-      source: 'mutation { createChatToken(data: { channel: feedback }) }',
-      contextValue: { currentUser: null },
+      source: 'mutation { createAccessToken }',
+      contextValue: { currentUser: null, db: database },
     })
 
     expect(created.errors).toBeUndefined()
-    const token = created.data?.createChatToken as string
-    expect(await storage.channel(token.split('.')[0])).toBe('feedback')
+    const token = created.data?.createAccessToken as string
+    const id = await storage.resolveDialogue(
+      token,
+      undefined,
+      'feedback',
+      'request',
+    )
+
+    if (!id) {
+      throw new Error('Диалог не создан')
+    }
+    expect(await storage.channel(id)).toBe('feedback')
     const result = await graphql({
       schema,
-      source: '{ chatDialogues { chatId channel } }',
-      contextValue: { currentUser: { sudo: true } },
+      source: '{ chatDialogues { id channel } }',
+      contextValue: { currentUser: { sudo: true }, db: database },
     })
 
     expect(result.errors).toBeUndefined()
@@ -335,13 +396,11 @@ it('creates feedback channels and exposes them to administrators', async () => {
     ])
     const invalid = await graphql({
       schema,
-      source: 'mutation { createChatToken(data: { channel: unknown }) }',
+      source: 'mutation { createAccessToken(data: { channel: unknown }) }',
     })
 
     expect(invalid.errors).toBeDefined()
   } finally {
-    issue.mockRestore()
-    list.mockRestore()
     await database.destroy()
   }
 })

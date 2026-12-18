@@ -2,17 +2,36 @@ import type { Knex } from 'knex'
 import { GraphQLError } from 'graphql'
 import type { StringFilter, UserRecord } from '../interfaces'
 import type { UserWhere, UserWhereUnique } from '../inputs'
+import { normalizeEmail } from './contacts'
 
 type UserQuery = Knex.QueryBuilder<UserRecord, UserRecord[]>
 
 export function findUser(db: Knex, where: UserWhereUnique): UserQuery {
   const query = db<UserRecord>('User')
   let supplied = false
-  for (const key of ['id', 'email', 'username'] as const) {
-    if (where[key] !== null && where[key] !== undefined) {
-      query.where(key, where[key])
-      supplied = true
-    }
+  if (where.id !== null && where.id !== undefined) {
+    query.where('id', where.id)
+    supplied = true
+  }
+  if (where.username !== null && where.username !== undefined) {
+    // Логин сравниваем без учёта регистра: Fi1osof и fi1osof — один аккаунт.
+    query.whereRaw('lower(??) = ?', [
+      'username',
+      where.username.trim().toLowerCase(),
+    ])
+    supplied = true
+  }
+  if (where.email !== null && where.email !== undefined) {
+    // Источник правды — Contact; legacy-колонка нужна как страховка для
+    // записей, которые ещё не получили контакт.
+    const value = normalizeEmail(where.email)
+    query.where(function () {
+      this.whereIn(
+        'id',
+        db('Contact').select('userId').where({ type: 'email', value }),
+      ).orWhereRaw('lower(??) = ?', ['email', value])
+    })
+    supplied = true
   }
   if (!supplied) {
     throw new GraphQLError('Email, username or id required', {

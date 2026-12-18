@@ -3,6 +3,7 @@ import './statistics'
 import './types/PageError'
 
 import './types/User'
+import './types/Notification'
 import './types/CallRoom'
 import './types/EthAccount'
 import './types/KBConcept'

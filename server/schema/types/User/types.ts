@@ -1,6 +1,8 @@
 import { builder } from '../../builder'
 import { UserStatusEnum } from './inputs'
 import type { UserRecord } from './interfaces'
+import { getPrimaryEmailContact } from './helpers/contacts'
+import { resendAvailableAt } from './helpers/contactConfirmation'
 
 interface EthAccountRecord {
   id: string
@@ -60,8 +62,34 @@ export const User = builder.objectRef<UserRecord>('User').implement({
     updatedAt: t.expose('updatedAt', { type: 'DateTime', nullable: false }),
     email: t.string({
       nullable: true,
-      resolve: (user, _args, ctx) =>
-        user.id === ctx.currentUser?.id ? user.email : null,
+      resolve: async (user, _args, ctx) => {
+        if (user.id !== ctx.currentUser?.id) {
+          return null
+        }
+        const contact = await getPrimaryEmailContact(ctx.db, user.id)
+        return contact?.value ?? user.email
+      },
+    }),
+    emailConfirmed: t.boolean({
+      nullable: true,
+      resolve: async (user, _args, ctx) => {
+        if (user.id !== ctx.currentUser?.id) {
+          return null
+        }
+        const contact = await getPrimaryEmailContact(ctx.db, user.id)
+        return contact ? contact.confirmed : Boolean(user.email)
+      },
+    }),
+    emailConfirmationResendAvailableAt: t.field({
+      type: 'DateTime',
+      nullable: true,
+      resolve: async (user, _args, ctx) => {
+        if (user.id !== ctx.currentUser?.id) {
+          return null
+        }
+        const contact = await getPrimaryEmailContact(ctx.db, user.id)
+        return contact ? resendAvailableAt(contact) : null
+      },
     }),
     image: t.exposeString('image'),
     content: t.exposeString('content'),

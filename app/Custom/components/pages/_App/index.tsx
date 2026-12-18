@@ -18,11 +18,14 @@ export const App: React.FC<AppProps> = ({ children, initialApolloState }) => {
   })
 
   const user = data?.me
+  // Наличие пользователя в кеше важнее флага загрузки: не размонтируем UI,
+  // пока идёт фоновый рефетч.
+  const effectiveUserLoading = userLoading && !user
 
   return (
     <SnackbarProvider>
       <ApolloProvider client={apolloClient}>
-        <AppContextProvider user={user} userLoading={userLoading}>
+        <AppContextProvider user={user} userLoading={effectiveUserLoading}>
           {children}
         </AppContextProvider>
       </ApolloProvider>

@@ -1,11 +1,20 @@
 import { resolveMx } from 'node:dns/promises'
 import nodemailer from 'nodemailer'
+import { renderEmailFooter, renderTextFooter } from './emailTemplate'
 
 export interface EmailInput {
   to?: string
   subject: string
-  text: string
+  /** HTML-тело письма. Подвал добавляет транспорт, передавать его не нужно. */
+  html: string
+  /**
+   * Текстовая версия для клиентов без HTML. Формируется вызывающим кодом:
+   * у транспорта нет полноценного HTML→text преобразования.
+   */
+  text?: string
   id?: string
+  /** Базовый URL сайта для подвала (обычно из getSiteOrigin(req)). */
+  siteUrl?: string
 }
 
 export async function sendEmail(input: EmailInput): Promise<void> {
@@ -49,11 +58,15 @@ export async function sendEmail(input: EmailInput): Promise<void> {
   })
 
   try {
+    const siteUrl = input.siteUrl
     const result = await transport.sendMail({
       from,
       to,
       subject: input.subject,
-      text: input.text,
+      html: `${input.html}\n${renderEmailFooter(siteUrl)}`,
+      ...(input.text
+        ? { text: `${input.text}\n\n${renderTextFooter(siteUrl)}` }
+        : {}),
       ...(input.id ? { messageId: `<${input.id}@${from.split('@')[1]}>` } : {}),
     })
 

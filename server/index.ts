@@ -1,10 +1,9 @@
 import './env'
 import { setupCallSignaling } from './schema/types/CallRoom/helpers/setupCallSignaling'
 import { getDatabase, migrateDatabase } from './database'
-import express, { type ErrorRequestHandler } from 'express'
+import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
 import { logDevError } from './errorLogging'
-import { setupChat } from './chat'
-import { setupCodexChat } from './codex'
+import { resolveChatAgentMode } from './chat/mode'
 import { createServer } from 'node:http'
 import { listen, getServerUrls } from './listen'
 import { resolve } from 'node:path'
@@ -19,6 +18,7 @@ import { setupClientCertificate } from './middleware/clientCertificate'
 
 import { setupGraphqlMiddleware } from './middleware/graphql'
 import { imageResizerMiddleware } from './middleware/imageResizer'
+import { mountGraphiQL } from './middleware/graphiql'
 
 const db = getDatabase()
 
@@ -26,7 +26,7 @@ const dev = process.env.NODE_ENV === 'development'
 
 let stopGraphql: (() => Promise<void>) | null = null
 let vite: ViteDevServer | null = null
-let stopCalls: (() => void) | null = null
+let stopCalls: (() => Promise<void>) | null = null
 let stopping = false
 let metricsServer: ReturnType<typeof startMetricsServer> = null
 
@@ -44,7 +44,7 @@ function setupShutdown(server: ReturnType<typeof createServer>) {
 
     try {
       metricsServer?.close()
-      stopCalls?.()
+      await stopCalls?.()
 
       if (stopGraphql) {
         await stopGraphql()
@@ -76,8 +76,18 @@ async function startServer() {
 
   setupClientCertificate(app, db)
   setupSitemap(app)
-  setupChat({ app, storage: undefined })
-  setupCodexChat(app)
+  const chatMode = resolveChatAgentMode()
+  if (chatMode === 'legacy') {
+    const { setupChat } = await import('./chat')
+    setupChat({ app, storage: undefined })
+  } else if (chatMode === 'codex') {
+    const { setupCodexChat } = await import('./codex')
+    setupCodexChat(app)
+  } else if (chatMode === 'codex-run') {
+    const { setupCodexRunChat } = await import('./codex/run')
+    setupCodexRunChat(app)
+  }
+  logEvent('info', 'chat_mode', { mode: chatMode })
 
   app.use('/images/resized/', imageResizerMiddleware)
   app.use('/assets/images/', imageResizerMiddleware)
@@ -89,10 +99,13 @@ async function startServer() {
   // GraphQL middleware
   stopGraphql = await setupGraphqlMiddleware(app, httpServer)
 
-  const { createRequestHandler } = await import('@react-router/express')
+  await mountGraphiQL(app)
+
+  let startSsr: (() => void) | null = null
 
   if (dev) {
     // Development: Vite dev server with HMR
+    const { createRequestHandler } = await import('@react-router/express')
     const { createServer: createVite } = await import('vite')
     vite = await createVite({
       server: { middlewareMode: true, ws: { server: httpServer } },
@@ -115,19 +128,55 @@ async function startServer() {
       }),
     )
   } else {
-    // Production: serve static files and prebuilt SSR bundle
+    // Production: static files immediately, SSR bundle in background
     app.use(
       express.static(resolve('shared'), { dotfiles: 'deny', index: false }),
     )
     const sirv = (await import('sirv')).default
     app.use(sirv('build/client', { extensions: [] }))
 
-    const buildUrl: string = pathToFileURL(
-      resolve('build/server/index.js'),
-    ).href
+    let render: RequestHandler | null = null
+    let resolveSsr: () => void = () => undefined
+    let rejectSsr: (error: unknown) => void = () => undefined
+    const ssrReady = new Promise<void>((resolvePromise, rejectPromise) => {
+      resolveSsr = resolvePromise
+      rejectSsr = rejectPromise
+    })
 
-    const build: ServerBuild = (await import(buildUrl)) as ServerBuild
-    app.all('/{*splat}', createRequestHandler({ build }))
+    void ssrReady.catch(() => undefined)
+
+    // Requests that arrive while the bundle loads wait for it instead of 404.
+    app.all('/{*splat}', (req, res, next) => {
+      void ssrReady
+        .then(() => {
+          if (!render) {
+            next()
+            return
+          }
+          render(req, res, next)
+        })
+        .catch(next)
+    })
+
+    // Started after listen: import() blocks the event loop while it evaluates
+    // the module, so the port would not open in time if started earlier.
+    startSsr = () => {
+      const ssrStartedAt = Date.now()
+      void import(pathToFileURL(resolve('build/server/index.js')).href)
+        .then(async (build) => {
+          const { createRequestHandler } = await import('@react-router/express')
+          render = createRequestHandler({ build: build as ServerBuild })
+          resolveSsr()
+          logEvent('info', 'ssr_ready', {
+            durationMs: Date.now() - ssrStartedAt,
+          })
+        })
+        .catch((error: unknown) => {
+          logEvent('error', 'ssr_error', {})
+          logDevError('ssr.load', error)
+          rejectSsr(error)
+        })
+    }
   }
 
   const logRequestError: ErrorRequestHandler = (error, req, _res, next) => {
@@ -142,6 +191,7 @@ async function startServer() {
 
   const port = await listen(httpServer, Number(process.env.PORT || 3000))
   logEvent('info', 'server_ready', { port })
+  startSsr?.()
   process.stdout.write(`Сайт доступен: ${getServerUrls(port).join('\n')}\n`)
 }
 

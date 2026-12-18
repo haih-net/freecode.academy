@@ -1,13 +1,15 @@
 import { errorReporter } from '../errorLogging'
 import type { UserRecord } from '../schema/types/User/interfaces'
-import {
-  EmailInput,
-  sendEmail,
-} from '../schema/types/ChatMessage/helpers/sendEmail'
+import { renderPlainText } from '../mail/emailTemplate'
+import { EmailInput, sendEmail } from '../mail/sendEmail'
 import { chatStorage, type ChatStorage, type StoredMessage } from './storage'
 
 export interface ChatMessages {
-  receive(chatId: string, message: StoredMessage, origin: string): Promise<void>
+  receive(
+    chatDialogueId: string,
+    message: StoredMessage,
+    origin: string,
+  ): Promise<void>
 }
 
 function notificationInterval(): number | null {
@@ -42,9 +44,9 @@ export function createChatMessages({
   sendNotify = sendEmail,
 }: createChatMessagesProps): ChatMessages {
   return {
-    async receive(chatId, message, origin): Promise<void> {
+    async receive(chatDialogueId, message, origin): Promise<void> {
       const { channel, previous } = await storage.appendUserMessage(
-        chatId,
+        chatDialogueId,
         message,
       )
 
@@ -78,6 +80,15 @@ export function createChatMessages({
               recipients.add(email)
             }
           }
+          const body = [
+            `Site: ${origin}`,
+            `Dialogue: ${chatDialogueId}`,
+            `Open dialogue: ${origin.replace(/\/$/, '')}/admin-panel/chat/dialogues/${chatDialogueId}`,
+            ...(message.pageUrl ? [`Page: ${message.pageUrl}`] : []),
+            '',
+            message.content,
+          ].join('\n')
+
           for (const to of recipients) {
             void Promise.resolve()
               .then(() =>
@@ -86,21 +97,16 @@ export function createChatMessages({
                   subject: previous
                     ? 'Chat conversation resumed'
                     : 'New chat conversation',
-                  text: [
-                    `Site: ${origin}`,
-                    `Dialogue: ${chatId}`,
-                    `Open dialogue: ${origin.replace(/\/$/, '')}/admin-panel/chat/dialogues/${chatId}`,
-                    ...(message.pageUrl ? [`Page: ${message.pageUrl}`] : []),
-                    '',
-                    message.content,
-                  ].join('\n'),
+                  html: renderPlainText(body),
+                  text: body,
                   id: message.id,
+                  siteUrl: origin,
                 }),
               )
               .catch((error: unknown) => {
                 errorReporter.error(
                   'Chat notification delivery failed',
-                  { chatId, messageId: message.id, to },
+                  { chatDialogueId, messageId: message.id, to },
                   error,
                 )
               })
@@ -109,7 +115,7 @@ export function createChatMessages({
       } catch (error) {
         errorReporter.error(
           'Chat notification recipients lookup failed',
-          { chatId, messageId: message.id },
+          { chatDialogueId, messageId: message.id },
           error,
         )
       }

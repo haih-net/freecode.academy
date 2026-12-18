@@ -1,12 +1,28 @@
-query chatMessageIndexes {
-  chatMessageIndexes {
+query chatMessageIndexes(
+  $where: ChatMessageIndexWhereInput
+  $orderBy: ChatMessageIndexOrderByInput
+  $skip: Int
+  $take: Int
+) {
+  chatMessageIndexes(
+    where: $where
+    orderBy: $orderBy
+    skip: $skip
+    take: $take
+  ) {
     ...ChatMessageIndex_
   }
 }
 
+query chatMessageIndexesCount($where: ChatMessageIndexWhereInput) {
+  chatMessageIndexesCount(where: $where)
+}
+
 fragment ChatMessageIndex_ on ChatMessageIndex {
   id
-  chatId
+  messageId
+  chatDialogueId
+  userId
   status
   createdAt
   role
@@ -19,10 +35,20 @@ fragment ChatMessageIndex_ on ChatMessageIndex {
   }
 }
 
-query chatDialogues {
-  chatDialogues {
+query chatDialogues(
+  $where: ChatDialogueWhereInput
+  $orderBy: ChatDialogueOrderByInput
+  $skip: Int
+  $take: Int
+) {
+  chatDialogues(where: $where, orderBy: $orderBy, skip: $skip, take: $take) {
+    userId
     channel
-    chatId
+    id
     createdAt
   }
+}
+
+query chatDialoguesCount($where: ChatDialogueWhereInput) {
+  chatDialoguesCount(where: $where)
 }

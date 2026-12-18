@@ -17,6 +17,7 @@ import { JoinCallForm } from 'app/Custom/components/Calls/JoinForm'
 import { CallRoomForm } from 'app/Custom/components/Calls/RoomForm'
 import { CallInvitation } from 'app/Custom/components/Calls/Invitation'
 import { Button } from 'app/Custom/components/Button'
+import { CallSessionJournal } from './CallSessionJournal'
 const CallRoomView: React.FC<{ id: string }> = ({ id }) => {
   const { user, userLoading, calls } = useAppContext() ?? {}
   const [confirmClose, setConfirmClose] = useState(false)
@@ -181,6 +182,9 @@ const CallRoomView: React.FC<{ id: string }> = ({ id }) => {
           </details>
           {canManage && roomSettings}
         </>
+      )}
+      {user?.sudo && user.status === 'active' && (
+        <CallSessionJournal roomId={id} />
       )}
       <AuthModal isOpen={authOpen} onClose={closeAuth} />
     </CallRoomStyled>

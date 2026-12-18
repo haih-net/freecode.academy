@@ -4,11 +4,17 @@ services:
       context: ../
       args:
         VITE_CLIENT_CERT_LOGIN: ${VITE_CLIENT_CERT_LOGIN:-false}
-        VITE_CHAT_AGENT: ${VITE_CHAT_AGENT:-legacy}
+        VITE_CHAT_AGENT: ${VITE_CHAT_AGENT:-codex-run}
+        VITE_CONTACT_CONFIRMATION_ENABLED: ${VITE_CONTACT_CONFIRMATION_ENABLED:-false}
+        CODEX_IMAGE: ${CODEX_IMAGE:-local/codex:npm-0.177.4-r1}
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    user: '${APP_UID:-1000}:${APP_GID:-1000}'
     env_file:
       - .env
     init: true
     volumes:
+      - ${CODEX_RUN_HOME_PATH:-../.codex}:/app/.codex
       - ${CODEX_HOME_PATH:-./codex/home/default}:/codex/home
       - ../shared:/app/shared
       - ../uploads:/app/uploads
@@ -29,18 +35,24 @@ services:
       monitoring.site: haih.site
     environment:
       DATABASE_FILENAME: ${DATABASE_FILENAME:-/app/server/database/data/database.sqlite}
+      CODEX_HOME: /app/.codex
       CODEX_SERVER_URL: ws://${COMPOSE_PROJECT_NAME}-codex-1:4500
       CODEX_TRANSPORT_TOKEN_FILE: /codex/home/transport-token
       CODEX_SESSION_DIRECTORY: /codex/home/website-sessions
-      VITE_CHAT_AGENT: ${VITE_CHAT_AGENT:-legacy}
+      VITE_CHAT_AGENT: ${VITE_CHAT_AGENT:-codex-run}
+      VITE_CONTACT_CONFIRMATION_ENABLED: ${VITE_CONTACT_CONFIRMATION_ENABLED:-false}
       METRICS_HOST: 0.0.0.0
       METRICS_PORT: '9464'
   codex:
-    image: ${CODEX_IMAGE:-local/codex:727283cea5ba30e8cf8bbac6b68a03a4d91cf1b7-r1}
+    profiles:
+      - codex-server
+    image: ${CODEX_IMAGE:-local/codex:npm-0.177.4-r1}
     pull_policy: never
     build:
       context: ./codex
       args:
+        CODEX_INSTALL_MODE: ${CODEX_INSTALL_MODE:-npm}
+        CODEX_NPM_VERSION: ${CODEX_NPM_VERSION:-0.177.4}
         CODEX_REVISION: ${CODEX_REVISION:-727283cea5ba30e8cf8bbac6b68a03a4d91cf1b7}
     init: true
     restart: unless-stopped
@@ -217,6 +229,9 @@ services:
 
   mailhog:
     image: mailhog/mailhog
+    networks:
+      - default
+      - external
 volumes:
   varnish-cache: null
   prometheus-data: null

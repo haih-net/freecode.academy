@@ -7,6 +7,15 @@ import {
   UserWhereUniqueInput,
 } from '../inputs'
 import { profileChanges } from '../helpers/profileChanges'
+import {
+  applyPrimaryEmailContact,
+  isContactConfirmationEnabled,
+  normalizeEmail,
+} from '../helpers/contacts'
+import {
+  sendContactConfirmation,
+  toEmailDeliveryError,
+} from '../helpers/contactConfirmation'
 import type { UserRecord } from '../interfaces'
 
 builder.mutationField('updateCurrentUser', (t) =>
@@ -22,11 +31,37 @@ builder.mutationField('updateCurrentUser', (t) =>
         })
       }
       const changes = await profileChanges(data)
+      const emailProvided = data.email !== null && data.email !== undefined
+      const nextEmail = emailProvided ? normalizeEmail(data.email ?? '') : ''
+      if (emailProvided) {
+        changes.email = nextEmail || null
+      }
       const [user] = await ctx
         .db<UserRecord>('User')
         .where('id', ctx.currentUser.id)
         .update(changes)
         .returning('*')
+
+      // Контакт трогаем только при реальной смене адреса: иначе повторное
+      // сохранение профиля сбрасывало бы подтверждение.
+      if (user && emailProvided) {
+        const { changed } = await applyPrimaryEmailContact(
+          ctx.db,
+          user.id,
+          nextEmail,
+        )
+
+        if (changed && nextEmail && isContactConfirmationEnabled()) {
+          try {
+            await sendContactConfirmation(ctx.db, user, ctx.req)
+          } catch (error) {
+            throw toEmailDeliveryError(
+              error,
+              'Email изменён, но письмо с подтверждением не отправлено:',
+            )
+          }
+        }
+      }
 
       return user ?? null
     },

@@ -14,12 +14,21 @@ function restoreTypes(result: unknown): unknown {
     return result
   }
   const row = result as Record<string, unknown>
-  for (const field of ['createdAt', 'updatedAt', 'expiredAt']) {
+  for (const field of [
+    'createdAt',
+    'updatedAt',
+    'expiredAt',
+    'confirmedAt',
+    'lastConfirmationSentAt',
+    'expiresAt',
+    'lockedUntil',
+    'usedAt',
+  ]) {
     if (typeof row[field] === 'number') {
       row[field] = new Date(row[field])
     }
   }
-  for (const field of ['sudo', 'isAiAgent']) {
+  for (const field of ['sudo', 'isAiAgent', 'confirmed', 'isPrimary']) {
     if (typeof row[field] === 'number') {
       row[field] = Boolean(row[field])
     }
@@ -92,7 +101,13 @@ export function createDatabase(): Knex {
               typeof value === 'string' ? value.toLowerCase() : null,
           )
           // Only legacy databases use the frozen version-based upgrader.
-          if (connection.pragma('user_version', { simple: true }) !== 0) {
+          // Migrated databases track their schema in knex_migrations and may
+          // carry a newer user_version, which the legacy upgrader must ignore.
+          const version = Number(
+            connection.pragma('user_version', { simple: true }),
+          )
+
+          if (version > 0 && version < 9) {
             initializeSchema(connection)
           }
           done(null, connection)

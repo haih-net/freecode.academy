@@ -53,3 +53,18 @@ mutation kickCallRoomParticipant($id: ID!, $participantId: ID!) {
     ...CallRoomNoNesting
   }
 }
+
+query callRoomSessions($roomId: ID!, $limit: Int!, $offset: Int!) {
+  callRoomSessions(roomId: $roomId, limit: $limit, offset: $offset) {
+    totalCount
+    anonymousCount
+    activeCount
+    items {
+      id
+      userId
+      participantName
+      connectedAt
+      disconnectedAt
+    }
+  }
+}

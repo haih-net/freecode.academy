@@ -11,6 +11,12 @@ export interface CodexEvent {
   }
 }
 
+export interface CodexServerRequest {
+  id: number | string
+  method: string
+  params: Record<string, unknown>
+}
+
 export function codexSecret(): string {
   const path = process.env.CODEX_TRANSPORT_TOKEN_FILE
   if (!path) {
@@ -21,8 +27,8 @@ export function codexSecret(): string {
 
 export interface CodexConnection {
   request<T>(method: string, params: object): Promise<T>
-  onRequest?: (method: string, params: CodexEvent['params']) => Promise<unknown>
   onEvent?: (event: CodexEvent) => void
+  onRequest?: (request: CodexServerRequest) => Promise<unknown>
   onClose?: (error: Error) => void
   close(): void
 }
@@ -86,31 +92,7 @@ export async function connectCodex(): Promise<CodexConnection> {
         error?: { message: string }
       }
 
-      if (message.id !== undefined && message.method) {
-        const respond = (payload: object): void => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ id: message.id, ...payload }))
-          }
-        }
-
-        Promise.resolve()
-          .then(() => {
-            if (!client.onRequest) {
-              throw new Error('Инструменты недоступны')
-            }
-            return client.onRequest(message.method, message.params)
-          })
-          .then((result) => respond({ result }))
-          .catch((error: unknown) =>
-            respond({
-              error: {
-                code: -32603,
-                message:
-                  error instanceof Error ? error.message : 'Ошибка инструмента',
-              },
-            }),
-          )
-      } else if (message.id !== undefined) {
+      if (message.id !== undefined) {
         const call = pending.get(message.id)
         if (call) {
           pending.delete(message.id)
@@ -119,6 +101,49 @@ export async function connectCodex(): Promise<CodexConnection> {
             call.reject(new Error(message.error.message))
           } else {
             call.resolve(message.result)
+          }
+        } else if (message.method) {
+          const request = {
+            id: message.id,
+            method: message.method,
+            params:
+              message.params &&
+              typeof message.params === 'object' &&
+              !Array.isArray(message.params)
+                ? (message.params as Record<string, unknown>)
+                : {},
+          }
+
+          if (client.onRequest) {
+            void client
+              .onRequest(request)
+              .then((result) => {
+                ws.send(JSON.stringify({ id: request.id, result }))
+              })
+              .catch((error: unknown) => {
+                ws.send(
+                  JSON.stringify({
+                    id: request.id,
+                    error: {
+                      code: -32603,
+                      message:
+                        error instanceof Error
+                          ? error.message
+                          : 'Ошибка инструмента',
+                    },
+                  }),
+                )
+              })
+          } else {
+            ws.send(
+              JSON.stringify({
+                id: request.id,
+                error: {
+                  code: -32601,
+                  message: 'Инструменты отключены в этом чате',
+                },
+              }),
+            )
           }
         }
       } else if (message.method) {
@@ -144,7 +169,6 @@ export async function connectCodex(): Promise<CodexConnection> {
       ws.once('error', reject)
     })
     await client.request('initialize', {
-      capabilities: { experimentalApi: true },
       clientInfo: {
         name: 'website-chat',
         title: 'Чат сайта',

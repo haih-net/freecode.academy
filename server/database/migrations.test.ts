@@ -57,6 +57,10 @@ it('adopts an existing SQLite database without recreating its tables or losing r
       { name: '20261122000000_application.mjs' },
       { name: '20261122010000_upstream_billing.mjs' },
       { name: '20261122020000_concept_defaults.mjs' },
+      { name: '20261202000000_access_tokens.mjs' },
+      { name: '20261215000000_call_sessions.mjs' },
+      { name: '20261217000000_contacts.mjs' },
+      { name: '20261219000000_email_login_code.mjs' },
     ])
     expect((await migrateDatabase(db))[1]).toEqual([])
     expect(await db('User').select('id')).toEqual([{ id: 'existing' }])
@@ -65,6 +69,76 @@ it('adopts an existing SQLite database without recreating its tables or losing r
     )
   } finally {
     await db.destroy()
+    vi.unstubAllEnvs()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it('backfills email contacts from the deprecated User.email column as confirmed', async () => {
+  const directory = await mkdtemp(
+    'server/database/data/contacts-backfill-test-',
+  )
+
+  const filename = join(directory, 'legacy.sqlite')
+  const legacy = new Database(filename)
+  try {
+    initializeSchema(legacy)
+    legacy
+      .prepare('INSERT INTO "User" (id, email) VALUES (?, ?)')
+      .run('legacy-user', 'Legacy@Example.test')
+  } finally {
+    legacy.close()
+  }
+  vi.stubEnv('DATABASE_FILENAME', filename)
+  const db = createDatabase()
+  try {
+    await migrateDatabase(db)
+    const contacts = await db('Contact').select(
+      'userId',
+      'type',
+      'value',
+      'confirmed',
+      'isPrimary',
+    )
+
+    expect(contacts).toEqual([
+      {
+        userId: 'legacy-user',
+        type: 'email',
+        value: 'legacy@example.test',
+        confirmed: true,
+        isPrimary: true,
+      },
+    ])
+  } finally {
+    await db.destroy()
+    vi.unstubAllEnvs()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it('reopens a migrated SQLite database after user_version exceeds the legacy upgrader', async () => {
+  const directory = await mkdtemp('server/database/data/managed-version-test-')
+  const filename = join(directory, 'managed.sqlite')
+  vi.stubEnv('DATABASE_FILENAME', filename)
+  const first = createDatabase()
+  try {
+    await migrateDatabase(first)
+  } finally {
+    await first.destroy()
+  }
+  const raw = new Database(filename)
+  try {
+    raw.pragma('user_version = 10')
+  } finally {
+    raw.close()
+  }
+  const reopened = createDatabase()
+  try {
+    expect((await migrateDatabase(reopened))[1]).toEqual([])
+    expect(await reopened.schema.hasTable('CodexDialog')).toBe(true)
+  } finally {
+    await reopened.destroy()
     vi.unstubAllEnvs()
     await rm(directory, { recursive: true, force: true })
   }

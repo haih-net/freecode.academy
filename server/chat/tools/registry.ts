@@ -4,7 +4,14 @@ import { webSearchTool } from './webSearch'
 import { getSystemInfoTool } from './getSystemInfo'
 import { readSkillTool } from './readSkill'
 import { hasSkills } from '../skills/registry'
-import type { ChatTool, PreparedTool, ToolCall, ToolDefinition } from '../types'
+import type {
+  AgentUser,
+  ChatTool,
+  PreparedTool,
+  ToolCall,
+  ToolDefinition,
+} from '../types'
+import { hasToolAccess, resolveToolAccess } from './access'
 
 const tools: readonly ChatTool[] = [
   graphqlRequestTool,
@@ -14,10 +21,18 @@ const tools: readonly ChatTool[] = [
 ]
 
 export class ToolRegistry<S extends AgentStorage = AgentStorage> {
+  private readonly entries: readonly ChatTool<S>[]
   readonly definitions: ToolDefinition[]
 
-  constructor(private readonly entries: readonly ChatTool<S>[] = tools) {
-    this.definitions = entries.map(({ definition }) => definition)
+  constructor(
+    entries: readonly ChatTool<S>[] = tools,
+    user?: AgentUser | null,
+  ) {
+    const access = resolveToolAccess(user)
+    this.entries = entries.filter(({ access: scopes }) =>
+      hasToolAccess(scopes, access),
+    )
+    this.definitions = this.entries.map(({ definition }) => definition)
   }
 
   prepare(call: ToolCall): PreparedTool<S> {
