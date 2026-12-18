@@ -271,7 +271,7 @@ Codex как `CHAT_API_KEY`; Codex читает значение через `env
 
 ```toml
 # Верхнеуровневые настройки должны находиться перед секциями [таблиц].
-model = "google/gemini-3.1-flash-lite-preview"
+model = "deepseek/deepseek-v4.1-flash-1017"
 model_provider = "openrouter"
 
 [model_providers.openrouter]
