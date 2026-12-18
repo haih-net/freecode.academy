@@ -21,6 +21,7 @@ export function normalizeEmail(value: string): string {
 export function isContactConfirmationEnabled(): boolean {
   const value =
     process.env.VITE_CONTACT_CONFIRMATION_ENABLED?.trim().toLowerCase()
+
   return value === 'true' || value === '1'
 }
 
