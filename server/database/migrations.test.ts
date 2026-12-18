@@ -57,6 +57,7 @@ it('adopts an existing SQLite database without recreating its tables or losing r
       { name: '20261202000000_access_tokens.mjs' },
       { name: '20261215000000_call_sessions.mjs' },
       { name: '20261217000000_contacts.mjs' },
+      { name: '20261219000000_email_login_code.mjs' },
     ])
     expect((await migrateDatabase(db))[1]).toEqual([])
     expect(await db('User').select('id')).toEqual([{ id: 'existing' }])
@@ -74,6 +75,7 @@ it('backfills email contacts from the deprecated User.email column as confirmed'
   const directory = await mkdtemp(
     'server/database/data/contacts-backfill-test-',
   )
+
   const filename = join(directory, 'legacy.sqlite')
   const legacy = new Database(filename)
   try {

@@ -174,7 +174,7 @@ it('confirms by the 6-digit code from the email and rejects a wrong code', async
   await signup(account, ctx)
 
   const html = String(sendEmail.mock.calls[0][0].text)
-  const code = html.match(/font-size:20px[^>]*>(\d{6})</)?.[1]
+  const code = html.match(/email-code[^>]*>(\d{6})</)?.[1]
   expect(code).toMatch(/^\d{6}$/)
   if (!code) {
     throw new Error('code missing')

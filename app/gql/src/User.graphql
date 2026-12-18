@@ -112,3 +112,23 @@ mutation confirmContactByCode($email: String!, $code: String!) {
 mutation resendContactConfirmation {
   resendContactConfirmation
 }
+
+mutation requestEmailLogin($identifier: String!) {
+  requestEmailLogin(identifier: $identifier)
+}
+
+mutation signinByEmailCode($identifier: String!, $code: String!) {
+  response: signinByEmailCode(identifier: $identifier, code: $code) {
+    success
+    message
+    token
+  }
+}
+
+mutation signinByEmailToken($token: String!) {
+  response: signinByEmailToken(token: $token) {
+    success
+    message
+    token
+  }
+}

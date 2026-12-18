@@ -21,12 +21,8 @@ export function buildContactConfirmationEmail(
       paragraphs: [
         `Подтвердите адрес <strong>${escapeHtml(email)}</strong>, чтобы завершить настройку учётной записи.`,
       ],
-      details: [
-        {
-          label: 'Код подтверждения',
-          value: `<strong style="font-size:20px;letter-spacing:2px;">${code}</strong>`,
-        },
-      ],
+      code,
+      codeLabel: 'Код подтверждения',
       action: {
         label: 'Подтвердить email',
         url: contactConfirmationUrl(req, token),

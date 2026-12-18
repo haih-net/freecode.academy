@@ -33,6 +33,16 @@ export async function insertUser(
   if (!['active', 'newbie', 'blocked'].includes(status)) {
     throw new Error('Некорректный USER_DEFAULT_STATUS')
   }
+  if (username) {
+    // Логин уникален без учёта регистра, иначе по «fi1osof» нашлись бы два.
+    const caseTwin = await db('User')
+      .whereRaw('lower(??) = ?', ['username', username.toLowerCase()])
+      .first('id')
+
+    if (caseTwin) {
+      throw new Error('Логин уже занят')
+    }
+  }
   const changes = await profileChanges(profile)
   // Контакт — источник правды, поэтому пишем его всегда, независимо от флага.
   if (email) {

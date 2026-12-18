@@ -26,6 +26,10 @@ export interface EmailContent {
   details?: EmailDetailRow[]
   /** Многострочный текст с сохранением переносов (сообщения, заявки). */
   preformatted?: string
+  /** Одноразовый код: крупный блок, который удобно скопировать. */
+  code?: string
+  /** Подпись над кодом, по умолчанию «Код». */
+  codeLabel?: string
   note?: string
   action?: EmailAction
 }
@@ -44,6 +48,16 @@ const renderAction = ({ label, url }: EmailAction): string =>
   `<p style="margin:0 0 24px;">
       <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#c2410c;color:#ffffff;font-weight:600;text-decoration:none;">${escapeHtml(label)}</a>
     </p>`
+
+/**
+ * Блок с кодом. Код — один текстовый узел, поэтому двойной щелчок выделяет
+ * его целиком, а user-select:all позволяет выделить весь код одним щелчком.
+ */
+const renderCode = (code: string, label: string): string =>
+  `<div style="margin:0 0 24px;padding:20px 16px;border:1px dashed #c2410c;border-radius:10px;background:#fff7ed;text-align:center;">
+      <div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#9a3412;">${escapeHtml(label)}</div>
+      <div class="email-code" style="margin-top:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:34px;line-height:1.2;font-weight:700;letter-spacing:6px;color:#18181b;user-select:all;-webkit-user-select:all;">${escapeHtml(code)}</div>
+    </div>`
 
 const renderFallbackLink = (url: string): string =>
   `<p style="margin:0;padding-top:16px;border-top:1px solid #e4e4e7;font-size:13px;line-height:1.5;color:#71717a;">
@@ -95,6 +109,10 @@ export const renderEmail = (content: EmailContent): string => {
     blocks.push(
       `<div style="margin:0 0 24px;padding:16px;border-radius:8px;background:#f4f4f5;font-size:15px;line-height:1.55;color:#27272a;white-space:pre-wrap;word-break:break-word;">${escapeHtml(content.preformatted)}</div>`,
     )
+  }
+
+  if (content.code) {
+    blocks.push(renderCode(content.code, content.codeLabel ?? 'Код'))
   }
 
   if (content.action) {

@@ -39,6 +39,18 @@ export interface StringFilter {
   not?: StringFilter | null
 }
 
+/** Одноразовый код входа по почте: сам код живёт только в письме. */
+export interface EmailLoginCodeRecord {
+  id: string
+  createdAt: Date
+  userId: string
+  email: string
+  codeHash: string
+  expiresAt: Date
+  lockedUntil: Date | null
+  usedAt: Date | null
+}
+
 export interface ContactRecord {
   id: string
   createdAt: Date

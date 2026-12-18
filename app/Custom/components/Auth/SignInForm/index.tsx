@@ -1,5 +1,5 @@
 import { TextField } from '../../controls/TextField'
-import React, { useCallback, useId, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   Controller,
   FormProvider,
@@ -8,16 +8,26 @@ import {
 } from 'react-hook-form'
 import { yupResolver } from '@hookform/resolvers/yup'
 import { useApolloClient } from '@apollo/client/react'
-import { useSigninMutation, type SigninMutation } from 'app/gql/generated'
+import {
+  useRequestEmailLoginMutation,
+  useSigninByEmailCodeMutation,
+  useSigninMutation,
+  type SigninMutation,
+} from 'app/gql/generated'
 import { Button } from '../../Button'
 import { SignInFormData } from './interfaces'
 import { signInSchema } from './schema'
-import { SignInFormStyled } from './styles'
+import { SignInFormStyled, SignInSwitchStyled } from './styles'
 
 export interface SignInFormProps {
   onSuccessHandler?: (data: SigninMutation['response']) => void
   loading?: boolean
 }
+
+type Mode = 'password' | 'code'
+
+const CODE_PATTERN = /^\d{6}$/
+const RESEND_COOLDOWN_MS = 60_000
 
 export const SignInForm: React.FC<SignInFormProps> = ({
   onSuccessHandler,
@@ -26,7 +36,18 @@ export const SignInForm: React.FC<SignInFormProps> = ({
   const id = useId()
   const client = useApolloClient()
   const [signin] = useSigninMutation()
+  const [requestEmailLogin, { loading: requestPending }] =
+    useRequestEmailLoginMutation()
+
+  const [signinByEmailCode, { loading: codePending }] =
+    useSigninByEmailCodeMutation()
+
+  const [mode, setMode] = useState<Mode>('password')
   const [error, setError] = useState<string | null>(null)
+  const [codeIdentifier, setCodeIdentifier] = useState('')
+  const [code, setCode] = useState('')
+  const [codeSentAt, setCodeSentAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
   const pending = useRef(false)
   const form = useForm<SignInFormData>({
     defaultValues: { username: '', password: '' },
@@ -37,6 +58,27 @@ export const SignInForm: React.FC<SignInFormProps> = ({
 
   const [certificatePending, setCertificatePending] = useState(false)
   const disabled = loading || certificatePending || form.formState.isSubmitting
+
+  useEffect(() => {
+    if (!codeSentAt) {
+      return
+    }
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [codeSentAt])
+
+  const resendIn = codeSentAt
+    ? Math.max(0, Math.ceil((codeSentAt + RESEND_COOLDOWN_MS - now) / 1000))
+    : 0
+
+  const finishSignIn = useCallback(
+    async (token: string): Promise<void> => {
+      localStorage.setItem('token', token)
+      await client.resetStore()
+      onSuccessHandler?.({ success: true, message: null, token })
+    },
+    [client, onSuccessHandler],
+  )
 
   const onSubmit = useCallback(
     async ({ username, password }: SignInFormData): Promise<void> => {
@@ -58,16 +100,111 @@ export const SignInForm: React.FC<SignInFormProps> = ({
           setError('Неверный логин или пароль.')
           return
         }
-        localStorage.setItem('token', response.token)
-        await client.resetStore()
-        onSuccessHandler?.(response)
+        await finishSignIn(response.token)
       } catch {
         setError('Не удалось войти. Попробуйте ещё раз.')
       } finally {
         pending.current = false
       }
     },
-    [loading, signin, client, onSuccessHandler],
+    [loading, signin, finishSignIn],
+  )
+
+  /** Письмо с кодом: принимаем и логин, и почту — сервер сам найдёт адрес. */
+  const sendCode = useCallback(
+    async (identifier: string): Promise<void> => {
+      const value = identifier.trim()
+      if (!value) {
+        setError('Укажите логин или электронную почту.')
+        return
+      }
+      setError(null)
+      try {
+        await requestEmailLogin({ variables: { identifier: value } })
+        setCodeIdentifier(value)
+        setCode('')
+        setCodeSentAt(Date.now())
+        setNow(Date.now())
+        setMode('code')
+      } catch (caught) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'Не удалось отправить письмо с кодом.',
+        )
+      }
+    },
+    [requestEmailLogin],
+  )
+
+  /** Переключает форму в режим кода, не требуя пароля и валидации логина. */
+  const startCodeSignIn = useCallback(() => {
+    const username = form.getValues('username').trim()
+    setError(null)
+    setCode('')
+    setCodeSentAt(null)
+    setCodeIdentifier(username)
+    setMode('code')
+  }, [form])
+
+  const resendCode = useCallback(
+    () => sendCode(codeIdentifier),
+    [sendCode, codeIdentifier],
+  )
+
+  const onIdentifierChange = useCallback(
+    (event: React.SyntheticEvent<HTMLInputElement>) => {
+      setCodeIdentifier(event.currentTarget.value)
+    },
+    [],
+  )
+
+  const onSubmitCode = useCallback(
+    async (event: React.SyntheticEvent<HTMLFormElement>): Promise<void> => {
+      event.preventDefault()
+      if (pending.current) {
+        return
+      }
+      if (!codeSentAt) {
+        await sendCode(codeIdentifier)
+        return
+      }
+      const value = code.trim()
+      if (!CODE_PATTERN.test(value)) {
+        setError('Введите 6-значный код из письма.')
+        return
+      }
+      pending.current = true
+      setError(null)
+      try {
+        const { data } = await signinByEmailCode({
+          variables: { identifier: codeIdentifier, code: value },
+        })
+
+        const response = data?.response
+        if (!response?.success || !response.token) {
+          setError(response?.message ?? 'Не удалось войти по коду.')
+          return
+        }
+        await finishSignIn(response.token)
+      } catch (caught) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'Не удалось войти по коду.',
+        )
+      } finally {
+        pending.current = false
+      }
+    },
+    [
+      code,
+      codeIdentifier,
+      codeSentAt,
+      sendCode,
+      signinByEmailCode,
+      finishSignIn,
+    ],
   )
 
   const certificateSignIn = useCallback(async () => {
@@ -106,9 +243,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({
       if (typeof result.token !== 'string') {
         throw new Error('Не удалось войти по сертификату.')
       }
-      localStorage.setItem('token', result.token)
-      await client.resetStore()
-      onSuccessHandler?.({ success: true, token: result.token })
+      await finishSignIn(result.token)
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -119,12 +254,12 @@ export const SignInForm: React.FC<SignInFormProps> = ({
       pending.current = false
       setCertificatePending(false)
     }
-  }, [client, onSuccessHandler])
+  }, [finishSignIn])
 
   const fieldRenderer = useCallback<ControllerProps<SignInFormData>['render']>(
     ({ field, fieldState: { error } }) => {
       const isPassword = field.name === 'password'
-      const fieldId = `${id}-${field.name}`
+      const fieldId = id + '-' + field.name
       return (
         <>
           <label htmlFor={fieldId}>
@@ -140,10 +275,10 @@ export const SignInForm: React.FC<SignInFormProps> = ({
             required
             disabled={disabled}
             aria-invalid={Boolean(error)}
-            aria-describedby={error ? `${fieldId}-error` : undefined}
+            aria-describedby={error ? fieldId + '-error' : undefined}
           />
           {error && (
-            <p id={`${fieldId}-error`} role="alert">
+            <p id={fieldId + '-error'} role="alert">
               {error.message}
             </p>
           )}
@@ -152,6 +287,93 @@ export const SignInForm: React.FC<SignInFormProps> = ({
     },
     [disabled, id],
   )
+
+  const onCodeChange = useCallback(
+    (event: React.SyntheticEvent<HTMLInputElement>) => {
+      setCode(event.currentTarget.value)
+    },
+    [],
+  )
+
+  const backToPassword = useCallback(() => {
+    setError(null)
+    setMode('password')
+  }, [])
+
+  if (mode === 'code') {
+    const busy = codePending || requestPending
+    const codeSent = codeSentAt !== null
+
+    return (
+      <SignInFormStyled onSubmit={onSubmitCode} noValidate aria-busy={busy}>
+        <p>
+          {codeSent
+            ? 'Письмо с кодом отправлено. Введите код из него или откройте ссылку — она войдёт автоматически.'
+            : 'Укажите логин или электронную почту — пришлём код и ссылку для входа без пароля.'}
+        </p>
+        <label htmlFor={id + '-identifier'}>Логин или электронная почта</label>
+        <TextField
+          id={id + '-identifier'}
+          name="identifier"
+          type="text"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          autoFocus
+          disabled={busy || codeSent}
+          value={codeIdentifier}
+          onChange={onIdentifierChange}
+        />
+        {codeSent && (
+          <>
+            <label htmlFor={id + '-code'}>Код из письма</label>
+            <TextField
+              id={id + '-code'}
+              name="code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              placeholder="000000"
+              required
+              disabled={busy}
+              value={code}
+              onChange={onCodeChange}
+            />
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <Button
+          type="submit"
+          disabled={busy || (!codeSent && !codeIdentifier.trim())}
+        >
+          {requestPending
+            ? 'Отправляем код…'
+            : codePending
+              ? 'Вход…'
+              : codeSent
+                ? 'Войти'
+                : 'Получить код'}
+        </Button>
+        {codeSent && (
+          <SignInSwitchStyled
+            type="button"
+            disabled={busy || resendIn > 0}
+            onClick={resendCode}
+          >
+            {resendIn > 0
+              ? 'Отправить код ещё раз через ' + resendIn + ' с'
+              : 'Отправить код ещё раз'}
+          </SignInSwitchStyled>
+        )}
+        <SignInSwitchStyled type="button" onClick={backToPassword}>
+          Войти с паролем
+        </SignInSwitchStyled>
+      </SignInFormStyled>
+    )
+  }
 
   return (
     <SignInFormStyled
@@ -179,6 +401,13 @@ export const SignInForm: React.FC<SignInFormProps> = ({
             Войти по сертификату
           </Button>
         )}
+        <SignInSwitchStyled
+          type="button"
+          disabled={disabled || requestPending}
+          onClick={startCodeSignIn}
+        >
+          {requestPending ? 'Отправляем код…' : 'Забыли пароль? Войти по коду'}
+        </SignInSwitchStyled>
       </FormProvider>
     </SignInFormStyled>
   )

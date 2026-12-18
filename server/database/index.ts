@@ -20,6 +20,9 @@ function restoreTypes(result: unknown): unknown {
     'expiredAt',
     'confirmedAt',
     'lastConfirmationSentAt',
+    'expiresAt',
+    'lockedUntil',
+    'usedAt',
   ]) {
     if (typeof row[field] === 'number') {
       row[field] = new Date(row[field])

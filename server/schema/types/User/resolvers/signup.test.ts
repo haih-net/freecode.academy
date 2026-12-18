@@ -40,6 +40,15 @@ it('creates a password account and a usable session, rejects duplicate logins', 
   expect(await db('User')).toHaveLength(1)
   expect(await db('Token')).toHaveLength(1)
 })
+it('treats logins as case-insensitive when checking uniqueness', async () => {
+  const ctx = { db, currentUser: null, req: {} as Request }
+  await signup({ username: 'Fi1osof', password: 'Example123' }, ctx)
+  await expect(
+    signup({ username: 'fi1osof', password: 'Example123' }, ctx),
+  ).rejects.toThrow('занят')
+  expect(await db('User')).toHaveLength(1)
+})
+
 it('requires a valid invitation when registration is restricted and records its owner', async () => {
   const [owner] = await db<UserRecord>('User')
     .insert({ id: 'owner' })

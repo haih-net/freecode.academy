@@ -14,7 +14,11 @@ export function findUser(db: Knex, where: UserWhereUnique): UserQuery {
     supplied = true
   }
   if (where.username !== null && where.username !== undefined) {
-    query.where('username', where.username)
+    // Логин сравниваем без учёта регистра: Fi1osof и fi1osof — один аккаунт.
+    query.whereRaw('lower(??) = ?', [
+      'username',
+      where.username.trim().toLowerCase(),
+    ])
     supplied = true
   }
   if (where.email !== null && where.email !== undefined) {
